@@ -245,10 +245,12 @@ async function writePageData() {
       }
     }
   }
+  // the URL is kept only when it can't be rebuilt from the path (another host, upper case, etc.)
+  const rebuilt = (path) => ('https://innovationisrael.org.il' + encodeURI(path)).toLowerCase();
   const pagesOut = [...map.entries()]
-    .filter(([, e]) => e.imp >= 20 || e.views >= 20)
+    .filter(([, e]) => e.imp >= 50 || e.views >= 50)
     .sort((a, b) => b[1].clicks - a[1].clicks || b[1].views - a[1].views)
-    .map(([path, e]) => [path, e.url, e.gsc, e.ga]);
+    .map(([path, e]) => [path, e.url && e.url.replace(/\/+$/, '').toLowerCase() !== rebuilt(path) ? e.url : null, e.gsc, e.ga]);
   const body = `// Written by scripts/refresh.mjs. Do not edit by hand: the daily refresh replaces this file.
 // pages: [path, Search Console URL or null, gsc [monthIndex, clicks, impressions, position×10, ...], ga [periodIndex, views, users, ...]]
 window.IIA_PAGE_DATA = ${JSON.stringify({ updated: new Date().toISOString(), gscEnd: end, months, periods, pages: pagesOut })};

@@ -282,6 +282,7 @@ const buildGaQ = () => {
     ai: M.periods.filter((p) => aiOf(p.id)).map((p) => p.id),
     pages: withPages.length ? withPages : [DEFAULT_Q],
     winners: ['Q3 2026'],
+    lookup: M.live ? M.periods.map((p) => p.id) : null,
   };
 };
 let GA_Q = buildGaQ();
@@ -369,6 +370,160 @@ function renderPages() {
     ]);
   }
 }
+// ---------- page lookup: one page's Search Console and Analytics numbers ----------
+// pages-data.js is large, so it loads only when the tab (or the chat) first needs it.
+let PD = null, pdLoading = null;
+function loadPageData() {
+  if (PD) return Promise.resolve(PD);
+  if (!pdLoading) {
+    pdLoading = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'pages-data.js?h=' + Math.floor(Date.now() / 36e5);
+      s.onload = () => {
+        const raw = window.IIA_PAGE_DATA;
+        if (!raw || !raw.pages) { pdLoading = null; reject(new Error('no page data')); return; }
+        const pages = raw.pages.map(([path, url, g, a]) => {
+          const gsc = {}, ga = {};
+          for (let i = 0; i < g.length; i += 4) gsc[raw.months[g[i]]] = { c: g[i + 1], i: g[i + 2], p: g[i + 3] / 10 };
+          for (let i = 0; i < a.length; i += 3) ga[raw.periods[a[i]]] = { v: a[i + 1], u: a[i + 2] };
+          return { path, url, gsc, ga, en: path === '/en' || path.startsWith('/en/') };
+        });
+        PD = { ...raw, pages };
+        resolve(PD);
+      };
+      s.onerror = () => { pdLoading = null; s.remove(); reject(new Error('page data failed to load')); };
+      document.head.append(s);
+    });
+  }
+  return pdLoading;
+}
+const monthsIn = (id) => { const p = period(id), out = []; if (!p) return out; for (let d = toDate(p.start.slice(0, 7) + '-01'); iso(d) <= p.end; d.setUTCMonth(d.getUTCMonth() + 1)) out.push(iso(d).slice(0, 7)); return out; };
+function gscFor(pg, id) {
+  const ms = monthsIn(id).filter((m) => PD.months.includes(m));
+  if (!ms.length) return null;
+  let c = 0, i = 0, pw = 0;
+  for (const m of ms) { const r = pg.gsc[m]; if (r) { c += r.c; i += r.i; pw += r.p * r.i; } }
+  return { c, i, ctr: i ? c / i : null, p: i ? pw / i : null };
+}
+const pageSite = (pg) => (pg.en ? 'en' : 'he');
+const gaFor = (pg, id) => unmeasured(pageSite(pg), id) ? null : (pg.ga[id] || { v: 0, u: 0 });
+const pageLabel = (pg) => { let u = pg.url || pg.path; try { u = decodeURI(u); } catch (err) {} return u.replace(/^https?:\/\/(www\.)?innovationisrael\.org\.il/i, '') || '/'; };
+const pageHref = (pg) => pg.url || 'https://innovationisrael.org.il' + encodeURI(pg.path) + (pg.path === '/' ? '' : '/');
+function normQuery(q) {
+  q = String(q || '').trim();
+  if (!q) return '';
+  if (/^(https?:\/\/|www\.|[\w-]+\.innovationisrael\.org\.il|innovationisrael\.org\.il)/i.test(q)) {
+    try { q = new URL(/^https?:/i.test(q) ? q : 'https://' + q).pathname; } catch (err) {}
+  }
+  try { q = decodeURIComponent(q); } catch (err) {}
+  q = q.toLowerCase();
+  if (q.length > 1) q = q.replace(/\/+$/, '');
+  return q;
+}
+// pages matching a query (a pasted URL matches its own page first), for one site
+function findPages(text, s) {
+  const all = text ? PD.pages.filter((pg) => pg.path.includes(text)) : PD.pages;
+  const exact = text ? all.find((pg) => pg.path === text) : null;
+  return { list: all.filter((pg) => pageSite(pg) === s), other: all.filter((pg) => pageSite(pg) !== s).length, exact };
+}
+const lk = { sel: null };
+const posTxt = (v) => v == null ? '—' : v.toFixed(1);
+function renderLookup() {
+  const q = pick('lookup'), pq = prevOf(q);
+  $('lookup-q-label').textContent = 'Search Console + Google Analytics · ' + SITE_NAME[site] + ' · ' + qLabel(q);
+  if (!PD) {
+    if (tab !== 'lookup') return;
+    $('lookup-note').textContent = 'טוען את נתוני הדפים…';
+    loadPageData().then(renderLookup, () => { $('lookup-note').textContent = 'נתוני הדפים עדיין לא זמינים. הם ייווצרו ברענון הבא של הנתונים.'; });
+    return;
+  }
+  const p = period(q);
+  $('lookup-note').textContent = (p && p.end > PD.gscEnd ? 'נתוני Search Console בתקופה זו זמינים עד ' + heDate(PD.gscEnd) + '. ' : '') + 'אפשר להדביק כתובת מלאה, או לכתוב חלק ממנה (למשל מילה מהכתובת).';
+  const text = normQuery($('lookup-input').value);
+  const { list, other, exact } = findPages(text, site);
+  if (lk.sel && (pageSite(lk.sel) !== site || (text && !lk.sel.path.includes(text)))) lk.sel = null;
+  if (text && exact) lk.sel = exact; else if (text && list.length === 1) lk.sel = list[0];
+  const val = (r, f) => (r ? r[f] : 0);
+  const rows = list.map((pg) => ({ pg, g: gscFor(pg, q), a: gaFor(pg, q) }))
+    .sort((x, y) => val(y.g, 'c') - val(x.g, 'c') || val(y.a, 'v') - val(x.a, 'v') || val(y.g, 'i') - val(x.g, 'i'))
+    .slice(0, text ? 50 : 20);
+  const otherName = SITE_NAME[site === 'he' ? 'en' : 'he'];
+  $('lookup-results-title').textContent = !text ? 'הדפים המובילים ב' + SITE_NAME[site] + ' · ' + qLabel(q)
+    : list.length ? 'נמצאו ' + fmt(list.length) + ' דפים' + (list.length > 50 ? ' · מוצגים 50 המובילים' : '') : 'לא נמצא דף מתאים';
+  $('lookup-results-note').textContent = text && !list.length
+    ? 'אין ב' + SITE_NAME[site] + ' דף שכתובתו מכילה "' + text + '"' + (other ? ', אבל נמצאו ' + other + ' דפים ב' + otherName + ' (אפשר לעבור במתג למעלה)' : '') + '. ייתכן שהדף חדש או שכמעט לא הייתה אליו תנועה.'
+    : 'לחצו על דף כדי לראות את הפירוט שלו.' + (text && other ? ' עוד ' + other + ' דפים מתאימים נמצאים ב' + otherName + '.' : '');
+  const maxC = d3.max(rows, (r) => val(r.g, 'c')) || 1;
+  const off = (r) => !r.a;
+  fillTable('lookup-results', rows, [
+    { cls: 'txt path', f: (r) => pageLabel(r.pg) },
+    { cls: 'num bar', w: (r) => (val(r.g, 'c') / maxC * 100).toFixed(1) + '%', f: (r) => r.g ? fmt(r.g.c) : '—' },
+    { cls: 'num', f: (r) => r.g ? fmt(r.g.i) : '—' },
+    { cls: 'num', f: (r) => posTxt(r.g && r.g.p) },
+    { cls: 'num', f: (r) => off(r) ? NOT_MEASURED : fmt(r.a.v) },
+    { cls: 'num', f: (r) => off(r) ? '' : fmt(r.a.u) },
+  ], (r) => r.pg === lk.sel ? 'sel' : '');
+  [...$('lookup-results').querySelectorAll('tbody tr')].forEach((tr, i) => {
+    tr.tabIndex = 0;
+    const go = () => { lk.sel = rows[i].pg; renderLookup(); $('lookup-detail').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    tr.addEventListener('click', go);
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  });
+  $('lookup-results-card').hidden = false;
+  renderLookupDetail(q, pq);
+}
+function renderLookupDetail(q, pq) {
+  const pg = lk.sel;
+  $('lookup-detail').hidden = !pg;
+  if (!pg) return;
+  $('lookup-page-title').textContent = pageLabel(pg);
+  $('lookup-open').href = pageHref(pg);
+  const g = gscFor(pg, q), g0 = pq ? gscFor(pg, pq) : null, a = gaFor(pg, q), a0 = pq ? gaFor(pg, pq) : null;
+  const ch = (x, y, invert) => { const c = el('span', 'chip'); setChip(c, x != null && y ? x / y - 1 : null, invert); return c; };
+  const prev = (txt) => [' ' + prevWord(q), pv(txt)];
+  const tl = $('lookup-tiles'); tl.replaceChildren();
+  if (g) {
+    tile(tl, 'קליקים מגוגל', fmt(g.c), g0 ? [ch(g.c, g0.c), ...prev(fmt(g0.c))] : ['אין נתוני תקופה קודמת']);
+    tile(tl, 'חשיפות בגוגל', fmt(g.i), g0 ? [ch(g.i, g0.i), ...prev(fmt(g0.i))] : ['אין נתוני תקופה קודמת']);
+    tile(tl, 'שיעור הקלקה (CTR)', g.ctr == null ? '—' : pct1(g.ctr), g0 && g0.ctr != null ? [ch(g.ctr, g0.ctr), ...prev(pct1(g0.ctr))] : ['']);
+    tile(tl, 'מיקום ממוצע', posTxt(g.p), g0 && g0.p != null ? [ch(g.p, g0.p, true), ...prev(posTxt(g0.p)), ' · נמוך יותר = טוב יותר'] : ['נמוך יותר = טוב יותר']);
+  } else tile(tl, 'Search Console', '—', ['אין נתוני Search Console לתקופה זו']);
+  if (a) {
+    tile(tl, 'צפיות בדף', fmt(a.v), a0 ? [ch(a.v, a0.v), ...prev(fmt(a0.v))] : ['Google Analytics']);
+    tile(tl, 'משתמשים', fmt(a.u), a0 ? [ch(a.u, a0.u), ...prev(fmt(a0.u))] : ['Google Analytics']);
+  } else tile(tl, 'צפיות ומשתמשים', NOT_MEASURED, ['Google Analytics לא מדד את ' + SITE_NAME[pageSite(pg)] + ' בתקופה זו']);
+  const months = PD.months.slice().reverse();
+  const ps = pageSite(pg), inQ = monthsIn(q);
+  fillTable('lookup-months', months, [
+    { f: (m) => qLabel(m) },
+    { cls: 'num', f: (m) => fmt((pg.gsc[m] || {}).c || 0) },
+    { cls: 'num', f: (m) => fmt((pg.gsc[m] || {}).i || 0) },
+    { cls: 'num', f: (m) => posTxt(pg.gsc[m] && pg.gsc[m].i ? pg.gsc[m].p : null) },
+    { cls: 'num', f: (m) => !period(m) ? '—' : unmeasured(ps, m) ? NOT_MEASURED : fmt((pg.ga[m] || {}).v || 0) },
+    { cls: 'num', f: (m) => !period(m) || unmeasured(ps, m) ? '' : fmt((pg.ga[m] || {}).u || 0) },
+  ], (m) => inQ.includes(m) ? 'q3' : '');
+  $('lookup-chart-note').textContent = 'Google Search Console · בצבע: החודשים של ' + qLabel(q) + '. החודש האחרון חלקי (עד ' + heDate(PD.gscEnd) + ').';
+  drawLookupChart();
+}
+function drawLookupChart() {
+  if (!PD || !lk.sel || tab !== 'lookup') return;
+  const pg = lk.sel, inQ = monthsIn(pick('lookup'));
+  barChart($('lookup-chart'), PD.months.map((m) => ({ m, c: (pg.gsc[m] || {}).c || 0 })), {
+    x: (d) => d.m, y: (d) => d.c, label: (d) => qShort(d.m), tipLabel: (d) => qLabel(d.m), hi: (d) => inQ.includes(d.m), fmtY: (v) => d3.format('~s')(v),
+  });
+}
+let lkTimer = 0;
+$('lookup-input').addEventListener('input', () => {
+  clearTimeout(lkTimer);
+  lkTimer = setTimeout(() => {
+    lk.sel = null;
+    // a pasted address of the other site's page switches the site once, as it is typed
+    const text = PD && normQuery($('lookup-input').value);
+    const exact = text && PD.pages.find((pg) => pg.path === text);
+    if (exact && pageSite(exact) !== site) setSite(pageSite(exact)); else renderLookup();
+  }, 250);
+});
+
 function drawHeUsers() {
   const rows = QS.filter((q) => has(site, q) && !unmeasured(site, q)).reverse().map((q) => ({ q, ...stat(site, q) }));
   barChart($('he-users-chart'), rows, { x: (d) => d.q, y: (d) => d.u, label: (d) => qShort(d.q), tipLabel: (d) => qLabel(d.q), hi: (d) => d.q === gaQ, fmtY: (v) => d3.format('~s')(v) });
@@ -400,7 +555,7 @@ function setRange(s, e) {
 function setQuarter(q) {
   gaQ = q;
   try { localStorage.setItem('iia-q', q); } catch (err) {}
-  renderSites(); renderAi(); renderPages();
+  renderSites(); renderAi(); renderPages(); renderLookup();
   if (tab === 'sites') drawHeUsers();
   updatePeriodUi();
 }
@@ -491,7 +646,7 @@ function setSite(s) {
   try { localStorage.setItem('iia-site', s); } catch (err) {}
   document.querySelectorAll('.site-switch button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.site === site)));
   GA_Q = buildGaQ();
-  renderStatic(); renderSites(); renderAi(); renderPages(); renderPeriod(); updatePeriodUi();
+  renderStatic(); renderSites(); renderAi(); renderPages(); renderPeriod(); renderLookup(); updatePeriodUi();
   if (tab === 'sites') drawHeUsers();
 }
 document.querySelectorAll('.site-switch button').forEach((b) => {
@@ -501,7 +656,7 @@ document.querySelectorAll('.site-switch button').forEach((b) => {
 
 // ---------- tabs: each one is its own screen ----------
 const TABS = [...document.querySelectorAll('.nav button')].map((b) => b.dataset.go);
-const GA_TABS = ['sites', 'ai', 'pages', 'winners'];
+const GA_TABS = ['sites', 'ai', 'pages', 'winners', 'lookup'];
 let tab = null;
 function showTab(id, fromClick) {
   if (!TABS.includes(id)) id = 'gsc';
@@ -513,6 +668,7 @@ function showTab(id, fromClick) {
   $('ga-note').hidden = !GA_TABS.includes(id);
   if (id === 'gsc') drawPeriodCharts();
   if (id === 'sites') drawHeUsers();
+  if (id === 'lookup') { if (PD) drawLookupChart(); else renderLookup(); }
   try { localStorage.setItem('iia-tab', id); } catch (err) {}
   if (fromClick) { const band = document.querySelector('.band'); if (band.getBoundingClientRect().top < 0 || window.scrollY > band.offsetTop) window.scrollTo({ top: band.offsetTop, behavior: 'smooth' }); }
 }
@@ -529,11 +685,11 @@ let startTab = location.hash.slice(1);
 if (!TABS.includes(startTab)) { try { startTab = localStorage.getItem('iia-tab'); } catch (err) { startTab = null; } }
 showTab(startTab || 'gsc');
 let rw = 0;
-new ResizeObserver(() => { const w = document.body.clientWidth; if (w !== rw) { rw = w; if (tab === 'gsc') drawPeriodCharts(); if (tab === 'sites') drawHeUsers(); } }).observe(document.body);
+new ResizeObserver(() => { const w = document.body.clientWidth; if (w !== rw) { rw = w; if (tab === 'gsc') drawPeriodCharts(); if (tab === 'sites') drawHeUsers(); if (tab === 'lookup') drawLookupChart(); } }).observe(document.body);
 
 // ---------- AI data agent ----------
 const chat = $('chat'), log = $('chat-log'), input = $('chat-input'), sendBtn = $('chat-send'), askBtn = $('ask-btn');
-const SUGGEST = ['מה המגמה בקליקים מגוגל בחצי השנה האחרונה?', 'איזה כלי AI הביא הכי הרבה תנועה ואיך הוא השתנה?', 'השווה את ספטמבר לאוגוסט 2026 בחיפוש בגוגל', 'תן לי 3 תובנות עיקריות מהרבעון לדיווח להנהלה'];
+const SUGGEST = ['מה המגמה בקליקים מגוגל בחצי השנה האחרונה?', 'איזה כלי AI הביא הכי הרבה תנועה ואיך הוא השתנה?', 'השווה את ספטמבר לאוגוסט 2026 בחיפוש בגוגל', 'תן לי 3 תובנות עיקריות מהרבעון לדיווח להנהלה', 'איך התפקד דף הבית באתר האנגלית ברבעון האחרון?'];
 const turns = [];
 let sample = null, toolsOk = false, ctl = null, busy = false, viaProxy = false;
 // Outside claude.ai the chat goes through a small Cloudflare Worker (worker/chat-proxy.js) that holds the API key.
@@ -564,13 +720,13 @@ async function proxySample(msgs, { tools, onText, signal } = {}) {
     }
     convo.push({
       role: 'user',
-      content: uses.map((u) => {
+      content: await Promise.all(uses.map(async (u) => {
         const tool = (tools || []).find((x) => x.name === u.name);
         try {
           if (!tool) throw new Error('Unknown tool ' + u.name);
-          return { type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(tool.execute(u.input || {})) };
+          return { type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(await tool.execute(u.input || {})) };
         } catch (err) { return { type: 'tool_result', tool_use_id: u.id, content: String((err && err.message) || err), is_error: true }; }
-      }),
+      })),
     });
   }
   if (!text) throw fail('empty_completion', text);
@@ -584,7 +740,7 @@ function context() {
     'כללים: ענה רק על סמך הנתונים שלהלן ותוצאות הכלים. אל תמציא מספרים. אם אין נתון, אמור זאת ואמור מה כן קיים. ציין תמיד את התקופה ואת המקור (Google Analytics או Google Search Console). הדגש מספרים חשובים ב־**כוכביות**. השתמש ברשימות עם "- " כשזה עוזר. היה תמציתי: עד כ־150 מילים, אלא אם התבקש פירוט.',
     'הערות מתודולוגיות: (1) ' + (M.live ? 'מ־30.8.2026 נתוני Google Analytics של האתר הראשי חלקיים בלבד עקב תקלת מדידה (בעיקר בספטמבר 2026), ולכן הם נמוכים מהתנועה בפועל; days = מספר הימים בתקופה שבהם נמדדו סשנים, והשוואות AI נעשות לפי ממוצע יומי.' : 'נתוני Google Analytics של האתר הראשי ברבעון 3 2026 הם ל־1.7–29.8 בלבד (60 ימים) עקב תקלת מדידה; השוואות AI נעשות לפי ממוצע יומי (60 מול 91 ימים).') + ' (2) מסוף 2025 באנר עוגיות גורם לאנליטיקס למדוד כמחצית עד שני שלישים מהכניסות. (3) ברבעון 3 2025 נכללה תנועת ניוזלטר (כ־112 אלף סשנים), ולכן 2025 אינה בת השוואה ישירה. (4) Search Console נמדד בצד גוגל ומלא לכל התקופות. (5) מיקום ממוצע נמוך יותר הוא טוב יותר.',
     'היום: ' + heDate(iso(new Date())) + '. הנתונים עודכנו לאחרונה ב־' + heDate(UPDATED) + '. התקופה שהצופה בחר כרגע בדשבורד: ' + state.start + ' עד ' + state.end + '. האתר שנבחר כרגע: ' + SITE_NAME[site] + ' (scope "' + site + '"); אם לא צוין אחרת בשאלה, ענה על האתר הזה.',
-    'כיסוי Search Console יומי: כל הדומיין ' + COVER.main.join(' עד ') + '; אתר האנגלית (/en) ' + COVER.en.join(' עד ') + '. ' + (toolsOk ? 'לחישוב מדויק של כל טווח תאריכים השתמש בכלים gsc_summary ו־gsc_series. אם הצופה מבקש להציג תקופה בדשבורד, השתמש ב־set_dashboard_period.' : 'לחישוב טווחים השתמש בסיכומים החודשיים שלהלן.'),
+    'כיסוי Search Console יומי: כל הדומיין ' + COVER.main.join(' עד ') + '; אתר האנגלית (/en) ' + COVER.en.join(' עד ') + '. ' + (toolsOk ? 'לחישוב מדויק של כל טווח תאריכים השתמש בכלים gsc_summary ו־gsc_series. אם הצופה מבקש להציג תקופה בדשבורד, השתמש ב־set_dashboard_period. לשאלות על דף או כתובת מסוימים (נתוני Search Console ו־Analytics של דף בודד) השתמש ב־page_lookup.' : 'לחישוב טווחים השתמש בסיכומים החודשיים שלהלן.'),
     'Search Console חודשי, כל הדומיין: ' + JSON.stringify(monthly('main')),
     'Search Console חודשי, אתר אנגלית: ' + JSON.stringify(monthly('en')),
     'Search Console, ביטויים מובילים ' + TOP_RANGE.join(' עד ') + ' [ביטוי, קליקים, חשיפות, CTR%, מיקום]: ' + JSON.stringify(GSC_QUERIES),
@@ -610,6 +766,28 @@ const TOOLS = [
     description: 'Google Search Console clicks and impressions over time for a date range, grouped by "day", "week" (weeks start Sunday) or "month". Returns at most 120 rows; use a coarser grouping for long ranges.',
     inputSchema: { type: 'object', properties: { start: { type: 'string' }, end: { type: 'string' }, scope: { type: 'string', enum: ['main', 'he', 'en'] }, grouping: { type: 'string', enum: ['day', 'week', 'month'] } }, required: ['start', 'end', 'grouping'] },
     execute: (a) => { const g = ['day', 'week', 'month'].includes(a.grouping) ? a.grouping : 'week'; const rows = series(scopeArg(a.scope), dateArg(a.start, 'start'), dateArg(a.end, 'end'), g); if (rows.length > 120) throw new Error('Too many rows (' + rows.length + '); use a coarser grouping'); return rows; },
+  },
+  {
+    name: 'page_lookup',
+    description: 'Data for individual pages of the site. Finds pages whose path contains the given text (or the page of a pasted full URL) and returns, for up to 10 of them sorted by Google clicks: Search Console clicks, impressions, CTR (0-1) and average position, and Google Analytics page views and users, for the given period and the previous one. Analytics values are null where tracking was off. Also returns the page\'s monthly history when exactly one page matches.',
+    inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'A full URL, a path such as /en/programs, or a word from the URL' }, site: { type: 'string', enum: ['he', 'en'], description: 'Hebrew site or English (/en/) site; default: the site chosen in the dashboard' }, period: { type: 'string', description: 'A quarter like "Q3 2026" or a month like "2026-08"; default: the period chosen on the Analytics tabs' } }, required: ['query'] },
+    execute: async (a) => {
+      await loadPageData();
+      const q = period(a.period) ? a.period : pick('lookup'), pq = prevOf(q);
+      const text = normQuery(a.query);
+      if (!text) throw new Error('query is empty');
+      const s = a.site === 'en' || a.site === 'he' ? a.site : (findPages(text, site).exact ? pageSite(findPages(text, site).exact) : site);
+      const { list, other, exact } = findPages(text, s);
+      const pick10 = (exact ? [exact] : []).concat(list.filter((pg) => pg !== exact).sort((x, y) => ((gscFor(y, q) || {}).c || 0) - ((gscFor(x, q) || {}).c || 0))).slice(0, 10);
+      const num = (g, k, d) => g && g[k] != null ? +g[k].toFixed(d) : null;
+      const pageOut = (pg) => {
+        const g = gscFor(pg, q), g0 = pq ? gscFor(pg, pq) : null, v = gaFor(pg, q), v0 = pq ? gaFor(pg, pq) : null;
+        return { page: pageLabel(pg), url: pageHref(pg), period: q, gsc: g && { clicks: g.c, impressions: g.i, ctr: num(g, 'ctr', 4), position: num(g, 'p', 1) }, previous_period: pq, gsc_previous: g0 && { clicks: g0.c, impressions: g0.i, ctr: num(g0, 'ctr', 4), position: num(g0, 'p', 1) }, analytics: v && { views: v.v, users: v.u }, analytics_previous: v0 && { views: v0.v, users: v0.u } };
+      };
+      const res = { site: s, matches: list.length, matches_on_other_site: other, search_console_data_until: PD.gscEnd, pages: pick10.map(pageOut) };
+      if (pick10.length === 1) { const pg = pick10[0]; res.monthly = PD.months.map((m) => ({ month: m, clicks: (pg.gsc[m] || {}).c || 0, impressions: (pg.gsc[m] || {}).i || 0, views: period(m) && !unmeasured(pageSite(pg), m) ? (pg.ga[m] || {}).v || 0 : null })); }
+      return res;
+    },
   },
   {
     name: 'set_dashboard_period',

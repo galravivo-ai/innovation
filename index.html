@@ -38,6 +38,7 @@
       <button type="button" role="tab" data-go="sites">תנועה לאתר</button>
       <button type="button" role="tab" data-go="ai">תנועה מכלי AI</button>
       <button type="button" role="tab" data-go="pages">דפים נצפים</button>
+      <button type="button" role="tab" data-go="lookup">בדיקת עמוד</button>
       <button type="button" role="tab" data-go="winners">דפי זוכים</button>
       <button type="button" role="tab" data-go="defs">הגדרות</button>
     </nav>
@@ -141,6 +142,29 @@
     <div class="sechead"><h2>דפים נצפים ביותר</h2><span class="src live" id="pages-q-label"></span></div>
     <div class="card" id="pages-he-card"><h3>אתר עברית</h3><div class="scroll"><table id="pages-he"><thead><tr><th class="num">#</th><th>שם הדף</th><th class="num">צפיות</th><th class="num">משתמשים</th></tr></thead><tbody></tbody></table></div></div>
     <div class="card" id="pages-en-card" hidden><h3>אתר אנגלית</h3><div class="scroll"><table id="pages-en"><thead><tr><th class="num">#</th><th>כתובת</th><th class="num">צפיות</th><th class="num">משתמשים</th></tr></thead><tbody></tbody></table></div></div>
+  </section>
+
+  <section class="sec" id="lookup" hidden>
+    <div class="sechead"><h2>בדיקת עמוד</h2><span class="src live" id="lookup-q-label"></span></div>
+    <p>חפשו דף לפי הכתובת שלו או לפי חלק ממנה, וקבלו את הנתונים של אותו דף: קליקים, חשיפות ומיקום מ־Google Search Console, וצפיות ומשתמשים מ־Google Analytics, לפי התקופה שנבחרה ובהשוואה לתקופה הקודמת.</p>
+    <div class="lookup-box">
+      <label for="lookup-input">כתובת הדף או חלק ממנה</label>
+      <input id="lookup-input" type="search" dir="auto" placeholder="https://innovationisrael.org.il/..." autocomplete="off" spellcheck="false">
+      <span class="cnote" id="lookup-note"></span>
+    </div>
+    <div id="lookup-detail" hidden>
+      <div class="lk-head"><h3 id="lookup-page-title"></h3><a id="lookup-open" target="_blank" rel="noopener">פתיחת הדף באתר ↗</a></div>
+      <div class="tiles" id="lookup-tiles"></div>
+      <div class="grid lk-grid">
+        <div class="card"><h3>קליקים מגוגל לפי חודש</h3><span class="cnote" id="lookup-chart-note"></span><div class="chart" id="lookup-chart"></div></div>
+        <div class="card"><h3>הדף לפי חודש</h3><span class="cnote">החודש האחרון חלקי. "לא נמדד" = Google Analytics לא מדד את האתר באותו חודש.</span>
+          <div class="scroll"><table id="lookup-months"><thead><tr><th>חודש</th><th class="num">קליקים</th><th class="num">חשיפות</th><th class="num">מיקום</th><th class="num">צפיות</th><th class="num">משתמשים</th></tr></thead><tbody></tbody></table></div></div>
+      </div>
+    </div>
+    <div class="card" id="lookup-results-card">
+      <h3 id="lookup-results-title"></h3><span class="cnote" id="lookup-results-note">לחצו על דף כדי לראות את הפירוט שלו.</span>
+      <div class="scroll"><table id="lookup-results"><thead><tr><th>דף</th><th class="num">קליקים</th><th class="num">חשיפות</th><th class="num">מיקום</th><th class="num">צפיות</th><th class="num">משתמשים</th></tr></thead><tbody></tbody></table></div>
+    </div>
   </section>
 
   <section class="sec" id="winners">
