@@ -168,13 +168,95 @@ async function gaData() {
       }
     } catch (e) { console.log(`GA: top pages for ${s.name} skipped: ${e.message}`); delete pages[key]; }
   }
-  console.log(`GA: ${sites.length} sites, ${periods.length} periods, AI ${ai ? 'ok' : 'missing'}, top pages for ${Object.keys(pages).join(', ') || 'none'}.`);
-  return { end: gaEnd, periods, sites, ai, aiBySite, pages };
+  // views and users of every page, per period, for the "בדיקת עמוד" tab (the whole property: Hebrew and /en/ pages)
+  let pageViews = null;
+  const whole = cfg.sites.find((s) => !s.filter);
+  if (whole) {
+    try {
+      pageViews = await perPeriod(whole.property, { dimensions: [{ name: 'pagePath' }], metrics: [{ name: 'screenPageViews' }, { name: 'totalUsers' }], limit: 200000 }, (o, pid, dims, m) => {
+        (o[pid] = o[pid] || []).push([dims[0], num(m[0]), num(m[1])]);
+      });
+    } catch (e) { console.log(`GA: page views per page skipped: ${e.message}`); }
+  }
+  console.log(`GA: ${sites.length} sites, ${periods.length} periods, AI ${ai ? 'ok' : 'missing'}, top pages for ${Object.keys(pages).join(', ') || 'none'}, views per page ${pageViews ? 'ok' : 'missing'}.`);
+  return { end: gaEnd, periods, sites, ai, aiBySite, pages, pageViews };
 }
 let ga = null;
 if (config.ga?.sites?.length) {
   try { ga = await gaData(); } catch (e) { console.log(`GA: not refreshed: ${e.message}`); }
 }
+
+// ---------- per-page data for the "בדיקת עמוד" tab (pages-data.js, loaded only when the tab opens) ----------
+// Search Console clicks/impressions/position per page and month, and GA views/users per page and period,
+// joined on the decoded, lower-case path. Pages with very little activity are left out to keep the file small.
+const pageViews = ga ? ga.pageViews : null;
+if (ga) delete ga.pageViews;
+async function writePageData() {
+  const normPath = (u) => {
+    let p = String(u);
+    try { p = new URL(p, 'https://innovationisrael.org.il').pathname; } catch {}
+    try { p = decodeURIComponent(p); } catch {}
+    p = p.toLowerCase();
+    if (p.length > 1) p = p.replace(/\/+$/, '');
+    return p || '/';
+  };
+  const first = csvMain.split('\n')[0].slice(0, 7);
+  const months = [];
+  for (let d = new Date(first + '-01T00:00:00Z'); iso(d) <= end; d.setUTCMonth(d.getUTCMonth() + 1)) months.push(iso(d).slice(0, 7));
+  const map = new Map();
+  const entry = (path) => { let e = map.get(path); if (!e) { e = { url: null, best: -1, gsc: [], ga: [], imp: 0, views: 0, clicks: 0 }; map.set(path, e); } return e; };
+  for (const [mi, m] of months.entries()) {
+    const mStart = m + '-01';
+    const last = iso(new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)));
+    const mEnd = last < end ? last : end;
+    const byPath = new Map();
+    for (let startRow = 0; ; startRow += 25000) {
+      const rows = await gsc({ startDate: mStart, endDate: mEnd, dimensions: ['page'], rowLimit: 25000, startRow });
+      for (const r of rows) {
+        const path = normPath(r.keys[0]);
+        const e = entry(path);
+        if (r.clicks > e.best) { e.best = r.clicks; e.url = r.keys[0]; }
+        const b = byPath.get(path) || { c: 0, i: 0, pw: 0 };
+        b.c += r.clicks; b.i += r.impressions; b.pw += r.position * r.impressions;
+        byPath.set(path, b);
+      }
+      if (rows.length < 25000) break;
+    }
+    for (const [path, b] of byPath) {
+      const e = entry(path);
+      e.gsc.push(mi, Math.round(b.c), Math.round(b.i), Math.round((b.pw / (b.i || 1)) * 10));
+      e.imp += b.i; e.clicks += b.c;
+    }
+  }
+  const periods = ga ? ga.periods.map((p) => p.id) : [];
+  if (pageViews) {
+    for (const [pi, pid] of periods.entries()) {
+      const byPath = new Map();
+      for (const [raw, v, u] of pageViews[pid] || []) {
+        const path = normPath(raw);
+        const b = byPath.get(path) || { v: 0, u: 0 };
+        b.v += v; b.u += u; byPath.set(path, b);
+      }
+      for (const [path, b] of byPath) {
+        if (!b.v && !b.u) continue;
+        const e = entry(path);
+        e.ga.push(pi, b.v, b.u);
+        if (/^\d{4}-\d{2}$/.test(pid)) e.views += b.v; // count months only, so quarters are not counted twice
+      }
+    }
+  }
+  const pagesOut = [...map.entries()]
+    .filter(([, e]) => e.imp >= 20 || e.views >= 20)
+    .sort((a, b) => b[1].clicks - a[1].clicks || b[1].views - a[1].views)
+    .map(([path, e]) => [path, e.url, e.gsc, e.ga]);
+  const body = `// Written by scripts/refresh.mjs. Do not edit by hand: the daily refresh replaces this file.
+// pages: [path, Search Console URL or null, gsc [monthIndex, clicks, impressions, position×10, ...], ga [periodIndex, views, users, ...]]
+window.IIA_PAGE_DATA = ${JSON.stringify({ updated: new Date().toISOString(), gscEnd: end, months, periods, pages: pagesOut })};
+`;
+  await writeFile(new URL('../pages-data.js', here), body);
+  console.log(`pages-data.js: ${pagesOut.length} pages (of ${map.size}), ${months.length} months, ${(body.length / 1024).toFixed(0)} KB.`);
+}
+try { await writePageData(); } catch (e) { console.log(`pages-data.js not refreshed: ${e.message}`); }
 
 // ---------- write data.js ----------
 const out = `// Written by scripts/refresh.mjs. Do not edit by hand: the daily refresh replaces this file.

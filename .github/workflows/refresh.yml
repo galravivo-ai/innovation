@@ -31,12 +31,13 @@ jobs:
         run: node scripts/refresh.mjs
       - name: Save the new data
         run: |
-          if git diff --quiet -- data.js; then
+          git add -N pages-data.js 2>/dev/null || true
+          if git diff --quiet -- data.js pages-data.js; then
             echo "No change in data.js."
           else
             git config user.name "dashboard-refresh"
             git config user.email "dashboard-refresh@users.noreply.github.com"
-            git add data.js
+            git add data.js pages-data.js
             git commit -m "Daily data refresh $(date -u +%Y-%m-%d)"
             git push
           fi
