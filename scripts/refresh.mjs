@@ -273,11 +273,13 @@ try { await writePageData(); } catch (e) { console.log(`pages-data.js not refres
 // Search Console names countries by ISO alpha-3 code, Analytics by alpha-2; both are stored as alpha-2 ('' = unknown).
 const ISO2 = Object.fromEntries(('abwAW afgAF agoAO aiaAI alaAX albAL andAD areAE argAR armAM asmAS atgAG ausAU autAT azeAZ bdiBI belBE benBJ besBQ bfaBF bgdBD bgrBG bhrBH bhsBS bihBA blmBL blrBY blzBZ bmuBM bolBO braBR brbBB brnBN btnBT bwaBW cafCF canCA cckCC cheCH chlCL chnCN civCI cmrCM codCD cogCG cokCK colCO comKM cpvCV criCR cubCU cuwCW cxrCX cymKY cypCY czeCZ deuDE djiDJ dmaDM dnkDK domDO dzaDZ ecuEC egyEG eriER espES estEE ethET finFI fjiFJ flkFK fraFR froFO fsmFM gabGA gbrGB geoGE ggyGG ghaGH gibGI ginGN glpGP gmbGM gnbGW gnqGQ grcGR grdGD grlGL gtmGT gufGF gumGU guyGY hkgHK hndHN hrvHR htiHT hunHU idnID imnIM indIN iotIO irlIE irnIR irqIQ islIS isrIL itaIT jamJM jeyJE jorJO jpnJP kazKZ kenKE kgzKG khmKH kirKI knaKN korKR kwtKW laoLA lbnLB lbrLR lbyLY lcaLC lieLI lkaLK lsoLS ltuLT luxLU lvaLV macMO mafMF marMA mcoMC mdaMD mdgMG mdvMV mexMX mhlMH mkdMK mliML mltMT mmrMM mneME mngMN mnpMP mozMZ mrtMR msrMS mtqMQ musMU mwiMW mysMY mytYT namNA nclNC nerNE nfkNF ngaNG nicNI niuNU nldNL norNO nplNP nruNR nzlNZ omnOM pakPK panPA pcnPN perPE phlPH plwPW pngPG polPL priPR prkKP prtPT pryPY psePS pyfPF qatQA reuRE rouRO rusRU rwaRW sauSA sdnSD senSN sgpSG shnSH sjmSJ slbSB sleSL slvSV smrSM somSO spmPM srbRS ssdSS stpST surSR svkSK svnSI sweSE swzSZ sxmSX sycSC syrSY tcaTC tcdTD tgoTG thaTH tjkTJ tklTK tkmTM tlsTL tonTO ttoTT tunTN turTR tuvTV twnTW tzaTZ ugaUG ukrUA umiUM uryUY usaUS uzbUZ vatVA vctVC venVE vgbVG virVI vnmVN vutVU wlfWF wsmWS xksXK xkkXK yemYE zafZA zmbZM zweZW')
   .split(' ').map((x) => [x.slice(0, 3), x.slice(3)]));
+// Only the whole domain is complete: with a page filter Google returns part of the clicks by country (and a skewed part),
+// so 'he' and 'en' are samples.
 async function geoData() {
-  const out = { gscEnd: end, gsc: { he: {}, en: {} }, ga: (ga && ga.countries) || {} };
+  const out = { gscEnd: end, gsc: { all: {}, he: {}, en: {} }, ga: (ga && ga.countries) || {} };
   for (let d = new Date(csvMain.slice(0, 7) + '-01T00:00:00Z'); iso(d) <= end; d.setUTCMonth(d.getUTCMonth() + 1)) {
     const m = iso(d).slice(0, 7), last = iso(new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)));
-    for (const [k, filter] of [['he', heFilter], ['en', enFilter]]) {
+    for (const [k, filter] of [['all', undefined], ['he', heFilter], ['en', enFilter]]) {
       const rows = await gsc({ startDate: iso(d), endDate: last < end ? last : end, dimensions: ['country'], rowLimit: 1000, dimensionFilterGroups: filter });
       const by = new Map();
       for (const r of rows) {
@@ -287,22 +289,10 @@ async function geoData() {
       out.gsc[k][m] = [...by].map(([c, b]) => [c, Math.round(b[0]), Math.round(b[1]), +(b[2] / (b[1] || 1)).toFixed(1)]);
     }
   }
-  // temporary: compare ways of asking for one month, to see which returns every click
-  const pm = iso(new Date(Date.UTC(+end.slice(0, 4), +end.slice(5, 7) - 2, 1))).slice(0, 7);
-  const span = { startDate: pm + '-01', endDate: iso(new Date(Date.UTC(+pm.slice(0, 4), +pm.slice(5, 7), 0))), rowLimit: 25000 };
-  const sum = (rows) => [rows.length, Math.round(rows.reduce((a, r) => a + r.clicks, 0)), Math.round(rows.reduce((a, r) => a + r.impressions, 0))];
-  out.probe = { month: pm };
-  for (const [k, groups] of [['all', undefined], ['he', heFilter], ['en', enFilter]]) {
-    const o = out.probe[k] = {};
-    const tryIt = async (name, body) => { try { o[name] = sum(await gsc({ ...span, ...body })); } catch (e) { o[name] = e.message.slice(0, 160); } };
-    for (const dims of [[], ['date'], ['country'], ['date', 'country'], ['country', 'device'], ['country', 'page'], ['device']]) await tryIt(dims.join('+') || 'none', { dimensions: dims, dimensionFilterGroups: groups });
-    for (const cc of ['isr', 'usa']) await tryIt('only ' + cc, { dimensions: [], dimensionFilterGroups: [{ filters: [...(groups ? groups[0].filters : []), { dimension: 'country', operator: 'equals', expression: cc }] }] });
-    await tryIt('not isr', { dimensions: [], dimensionFilterGroups: [{ filters: [...(groups ? groups[0].filters : []), { dimension: 'country', operator: 'notEquals', expression: 'isr' }] }] });
-  }
   return out;
 }
 let geo = null;
-try { geo = await geoData(); console.log(`Countries: ${Object.keys(geo.gsc.he).length} months of Search Console, Analytics for ${Object.keys(geo.ga).join(', ') || 'none'}.`); } catch (e) { console.log(`Countries not refreshed: ${e.message}`); }
+try { geo = await geoData(); console.log(`Countries: ${Object.keys(geo.gsc.all).length} months of Search Console, Analytics for ${Object.keys(geo.ga).join(', ') || 'none'}.`); } catch (e) { console.log(`Countries not refreshed: ${e.message}`); }
 if (ga) delete ga.countries;
 
 // ---------- write data.js ----------
