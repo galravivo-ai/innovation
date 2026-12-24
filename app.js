@@ -532,13 +532,41 @@ const REGION = (() => { try { return new Intl.DisplayNames(['he'], { type: 'regi
 const REGION_FIX = { '': 'לא ידוע', '*': 'שאר המדינות', PS: 'הרשות הפלסטינית', HK: 'הונג קונג', MO: 'מקאו' };
 const countryName = (cc) => { if (REGION_FIX[cc]) return REGION_FIX[cc]; try { return (REGION && REGION.of(cc)) || cc; } catch (err) { return cc; } };
 const lastRow = (r) => (r.cc === '*' ? 1 : 0);
-// Search Console, any date range, whole domain: { cc, v: clicks, i: impressions }
-function gscCountries(start, end) {
+// Search Console for any date range: Map of country -> { c: clicks, i: impressions }
+function ccSum(src, start, end) {
+  const from = Math.max(0, daysBetween(CC.start, start) - 1), to = daysBetween(CC.start, end), m = new Map();
+  if (to > 0) for (const [cc, x] of Object.entries(src)) { const v = { c: d3.sum(x.c.slice(from, to)), i: d3.sum(x.i.slice(from, to)) }; if (v.c || v.i) m.set(cc, v); }
+  return m;
+}
+// Splits exact country totals between the two sites. Google gives exact totals per country and per site, but only a sample
+// of the two together; iterative proportional fitting scales that sample until both sets of totals are met.
+function splitBySite(totals, he, en, siteTotals) {
+  const k = (siteTotals.he + siteTotals.en) / (d3.sum(totals.values()) || 1), want = [siteTotals.he, siteTotals.en];
+  const rows = [...totals].filter(([, t]) => t > 0).map(([cc, t]) => ({ cc, t: t * k, x: [(he.get(cc) || 0) + 0.5, (en.get(cc) || 0) + 0.5] }));
+  for (let n = 0; n < 200; n++) {
+    for (const r of rows) { const f = r.t / (r.x[0] + r.x[1]); r.x[0] *= f; r.x[1] *= f; }
+    for (const s of [0, 1]) { const f = want[s] / (d3.sum(rows, (r) => r.x[s]) || 1); for (const r of rows) r.x[s] *= f; }
+  }
+  return { he: new Map(rows.map((r) => [r.cc, r.x[0]])), en: new Map(rows.map((r) => [r.cc, r.x[1]])) };
+}
+// s: 'main' = whole domain, exact. 'he' / 'en': exact for English when its own Search Console property covers the range, else an estimate.
+// rows { cc, v: clicks, i: impressions, all: clicks of the whole domain }
+function gscCountries(s, start, end) {
   if (!CC || !CC.daily) return null;
-  const from = Math.max(0, daysBetween(CC.start, start) - 1), to = daysBetween(CC.start, end);
-  if (to <= 0) return null;
-  const rows = Object.entries(CC.daily).map(([cc, x]) => ({ cc, v: d3.sum(x.c.slice(from, to)), i: d3.sum(x.i.slice(from, to)) })).filter((r) => r.i || r.v);
-  return rows.length ? rows.sort((x, y) => lastRow(x) - lastRow(y) || y.v - x.v || y.i - x.i) : null;
+  const all = ccSum(CC.daily, start, end);
+  if (!all.size) return null;
+  const list = (f) => [...all].map(([cc, x]) => ({ cc, all: x.c, ...f(cc, x) })).filter((r) => r.v || r.i).sort((x, y) => lastRow(x) - lastRow(y) || y.v - x.v || y.i - x.i);
+  if (s === 'main') return { rows: list((cc, x) => ({ v: x.c, i: x.i })), estimate: false };
+  const tot = { he: summarize('he', start, end), en: summarize('en', start, end) };
+  if (s === 'en' && CC.en) {
+    const own = ccSum(CC.en, start, end);
+    if (d3.sum(own.values(), (x) => x.c) >= tot.en.clicks * 0.9) return { rows: list((cc) => ({ v: (own.get(cc) || {}).c || 0, i: (own.get(cc) || {}).i || 0 })), estimate: false };
+  }
+  if (!CC.sample) return null;
+  const he = ccSum(CC.sample.he, start, end), en = ccSum(CC.sample.en, start, end), col = (m, k) => new Map([...m].map(([cc, x]) => [cc, x[k]]));
+  const c = splitBySite(col(all, 'c'), col(he, 'c'), col(en, 'c'), { he: tot.he.clicks, en: tot.en.clicks })[s];
+  const i = splitBySite(col(all, 'i'), col(he, 'i'), col(en, 'i'), { he: tot.he.impressions, en: tot.en.impressions })[s];
+  return { rows: list((cc) => ({ v: Math.round(c.get(cc) || 0), i: Math.round(i.get(cc) || 0) })), estimate: true };
 }
 // Analytics sessions from AI tools, per site and period: { cc, v: sessions, u: users }
 function aiCountries(s, id) {
@@ -565,12 +593,14 @@ function countryTable(key, rows, before, valueHead, prevHead, cols) {
 }
 const abroadShare = (rows) => d3.sum(rows.filter((r) => r.cc && r.cc !== 'IL'), (r) => r.v) / (d3.sum(rows, (r) => r.v) || 1);
 function renderGscCountries() {
-  const { start, end } = state, rows = gscCountries(start, end);
-  $('cc-gsc-card').hidden = !rows;
-  if (!rows) return;
-  const cmp = compare('main', start, end), before = cmp.prev ? gscCountries(...cmp.prevRange) : null;
-  $('cc-gsc-note').textContent = pct1(abroadShare(rows)) + ' מהקליקים הגיעו מחוץ לישראל · ' + rangeText(start, end) + '. הנתון הוא לעברית ולאנגלית יחד, כי Google לא מספק פילוח מדינות מלא לכל אתר בנפרד.';
-  countryTable('gsc', rows, before, 'קליקים', 'קליקים בתקופה קודמת', [{ head: 'חשיפות', f: (r) => fmt(r.i) }, { head: 'CTR', f: (r) => (r.i ? pct1(r.v / r.i) : '—') }]);
+  const { start, end } = state, set = gscCountries(site, start, end);
+  $('cc-gsc-card').hidden = !set;
+  if (!set) return;
+  const cmp = compare(site, start, end), before = cmp.prev ? gscCountries(site, ...cmp.prevRange) : null, est = set.estimate ? ' (הערכה)' : '';
+  $('cc-gsc-title').textContent = 'מאילו מדינות מגיעים מגוגל · ' + SITE_NAME[site];
+  $('cc-gsc-note').textContent = (est ? 'כ־' : '') + pct1(abroadShare(set.rows)) + ' מהקליקים ל' + SITE_NAME[site] + ' הגיעו מחוץ לישראל · ' + rangeText(start, end) + '.'
+    + (est ? ' החלוקה בין עברית לאנגלית היא הערכה: Google נותן מספר מדויק לכל מדינה ולכל אתר, אבל רק מדגם של השילוב ביניהם. העמודה "כל האתר" מדויקת.' : '');
+  countryTable('gsc', set.rows, before && before.rows, 'קליקים' + est, 'תקופה קודמת' + est, [{ head: 'חשיפות' + est, f: (r) => fmt(r.i) }, { head: 'קליקים, כל האתר', f: (r) => fmt(r.all) }]);
 }
 function renderAiCountries() {
   const q = pick('ai'), rows = aiCountries(site, q), pq = prevOf(q);
@@ -852,8 +882,8 @@ const TOOLS = [
   },
   {
     name: 'country_breakdown',
-    description: 'Traffic by country. source "google": Search Console clicks, impressions and share (0-1) for any date range, always the whole domain (Hebrew and English together; Google gives no complete split by country for each site, say so if asked about one site). source "ai": Google Analytics sessions and users that came from AI tools (ChatGPT, Gemini...), for one site and one period; null where tracking was off. Both come with the previous period when it is complete. Code "*" = all other countries summed.',
-    inputSchema: { type: 'object', properties: { source: { type: 'string', enum: ['google', 'ai'] }, start: { type: 'string', description: 'google only, YYYY-MM-DD; default: the range shown in the dashboard' }, end: { type: 'string', description: 'google only, YYYY-MM-DD' }, site: { type: 'string', enum: ['he', 'en'], description: 'ai only; default: the site chosen in the dashboard' }, period: { type: 'string', description: 'ai only: a quarter like "Q3 2026" or a month like "2026-08"' } }, required: ['source'] },
+    description: 'Traffic by country. source "google": Search Console clicks, impressions and share (0-1) for any date range. site "all" = the whole domain, exact. site "he" or "en" = one site; when estimate is true the split is a statistical estimate (Google gives exact totals per country and per site but only a sample of the combination), so always say it is an estimate. source "ai": Google Analytics sessions and users that came from AI tools (ChatGPT, Gemini...), for one site and one period; null where tracking was off. Both come with the previous period when it is complete. Code "*" = all other countries summed.',
+    inputSchema: { type: 'object', properties: { source: { type: 'string', enum: ['google', 'ai'] }, start: { type: 'string', description: 'google only, YYYY-MM-DD; default: the range shown in the dashboard' }, end: { type: 'string', description: 'google only, YYYY-MM-DD' }, site: { type: 'string', enum: ['all', 'he', 'en'], description: 'Default: the site chosen in the dashboard. "all" is for google only' }, period: { type: 'string', description: 'ai only: a quarter like "Q3 2026" or a month like "2026-08"' } }, required: ['source'] },
     execute: (a) => {
       if (!CC) throw new Error('No country data yet');
       const out = (rows, f) => { if (!rows) return null; const t = d3.sum(rows, (r) => r.v); return { total: t, share_outside_israel: +abroadShare(rows).toFixed(4), countries: rows.slice(0, 41).map((r) => ({ country: countryName(r.cc), code: r.cc, share: t ? +(r.v / t).toFixed(4) : 0, ...f(r) })) }; };
@@ -862,8 +892,9 @@ const TOOLS = [
         const s = a.site === 'en' || a.site === 'he' ? a.site : site, q = a.period || pick('ai'), pq = prevOf(q), f = (r) => ({ sessions: r.v, users: r.u });
         return { source: 'Google Analytics, AI tools', site: s, period: q, current: out(aiCountries(s, q), f), previous_period: pq, previous: pq && period(q).end < M.end ? out(aiCountries(s, pq), f) : null };
       }
-      const s = a.start ? dateArg(a.start, 'start') : state.start, e = a.end ? dateArg(a.end, 'end') : state.end, cmp = compare('main', s, e), f = (r) => ({ clicks: r.v, impressions: r.i });
-      return { source: 'Google Search Console, whole domain', range: [s, e], current: out(gscCountries(s, e), f), previous_range: cmp.prevRange, previous: cmp.prev ? out(gscCountries(...cmp.prevRange), f) : null };
+      const s = a.start ? dateArg(a.start, 'start') : state.start, e = a.end ? dateArg(a.end, 'end') : state.end, sc = a.site === 'all' ? 'main' : a.site === 'he' || a.site === 'en' ? a.site : site;
+      const cmp = compare(sc, s, e), f = (r) => ({ clicks: r.v, impressions: r.i }), cur = gscCountries(sc, s, e), prev = cmp.prev ? gscCountries(sc, ...cmp.prevRange) : null;
+      return { source: 'Google Search Console', site: sc === 'main' ? 'whole domain' : sc, estimate: !!(cur && cur.estimate), range: [s, e], current: out(cur && cur.rows, f), previous_range: cmp.prevRange, previous: out(prev && prev.rows, f) };
     },
   },
   {

@@ -278,7 +278,7 @@ const ISO2 = Object.fromEntries(('abwAW afgAF agoAO aiaAI alaAX albAL andAD areA
 // daily: clicks and impressions per day from `start`, whole domain, for the leading countries; every other country is summed under '*'.
 // With a page filter Google returns only part of the clicks by country, so:
 //   en     = the English pages from their own Search Console property (complete), when the service account can read it
-//   sample = the partial answer for each site, used by the page to estimate the split when there is no such property
+//   sample = the partial answer for each site, used by the page to estimate the split where that property has no data
 const TOP_COUNTRIES = 40;
 async function countryData() {
   const start = csvMain.slice(0, 10), at = (d) => Math.round((Date.parse(d) - Date.parse(start)) / 864e5), n = at(end) + 1;
@@ -303,11 +303,11 @@ async function countryData() {
   const total = (v) => v.c.reduce((a, b) => a + b, 0);
   top = new Set([...await pull()].sort((x, y) => total(y[1]) - total(x[1])).slice(0, TOP_COUNTRIES).map((x) => x[0]));
   const daily = Object.fromEntries(await pull());
-  let en = null, enError = null, sample = null;
+  let en = null, enError = null;
   if (config.gsc.enProperty) {
     try { const m = await pull(undefined, config.gsc.enProperty); if (m.size) en = Object.fromEntries(m); else enError = 'empty'; } catch (e) { enError = 'no access'; console.log(e.message); }
   }
-  if (!en) sample = { he: Object.fromEntries(await pull(heFilter)), en: Object.fromEntries(await pull(enFilter)) };
+  const sample = { he: Object.fromEntries(await pull(heFilter)), en: Object.fromEntries(await pull(enFilter)) };
   return { start, end, daily, en, enError, sample, ai: (ga && ga.aiCountries) || {} };
 }
 let countries = null;
