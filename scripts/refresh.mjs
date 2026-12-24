@@ -178,8 +178,17 @@ async function gaData() {
       });
     } catch (e) { console.log(`GA: page views per page skipped: ${e.message}`); }
   }
+  // sessions and users by country, per site and period: [ISO alpha-2 code or '' when unknown, sessions, users]
+  const countries = {};
+  for (const s of cfg.sites) {
+    try {
+      countries[s.key] = await perPeriod(s.property, { dimensions: [{ name: 'countryId' }], metrics: [{ name: 'sessions' }, { name: 'totalUsers' }], limit: 5000, ...siteFilter(s) }, (o, pid, dims, m) => {
+        (o[pid] = o[pid] || []).push([/^[A-Z]{2}$/.test(dims[0]) ? dims[0] : '', num(m[0]), num(m[1])]);
+      });
+    } catch (e) { console.log(`GA: countries for ${s.name} skipped: ${e.message}`); }
+  }
   console.log(`GA: ${sites.length} sites, ${periods.length} periods, AI ${ai ? 'ok' : 'missing'}, top pages for ${Object.keys(pages).join(', ') || 'none'}, views per page ${pageViews ? 'ok' : 'missing'}.`);
-  return { end: gaEnd, periods, sites, ai, aiBySite, pages, pageViews };
+  return { end: gaEnd, periods, sites, ai, aiBySite, pages, pageViews, countries };
 }
 let ga = null;
 if (config.ga?.sites?.length) {
@@ -260,6 +269,30 @@ window.IIA_PAGE_DATA = ${JSON.stringify({ updated: new Date().toISOString(), gsc
 }
 try { await writePageData(); } catch (e) { console.log(`pages-data.js not refreshed: ${e.message}`); }
 
+// ---------- countries (the "מדינות" tab) ----------
+// Search Console names countries by ISO alpha-3 code, Analytics by alpha-2; both are stored as alpha-2 ('' = unknown).
+const ISO2 = Object.fromEntries(('abwAW afgAF agoAO aiaAI alaAX albAL andAD areAE argAR armAM asmAS atgAG ausAU autAT azeAZ bdiBI belBE benBJ besBQ bfaBF bgdBD bgrBG bhrBH bhsBS bihBA blmBL blrBY blzBZ bmuBM bolBO braBR brbBB brnBN btnBT bwaBW cafCF canCA cckCC cheCH chlCL chnCN civCI cmrCM codCD cogCG cokCK colCO comKM cpvCV criCR cubCU cuwCW cxrCX cymKY cypCY czeCZ deuDE djiDJ dmaDM dnkDK domDO dzaDZ ecuEC egyEG eriER espES estEE ethET finFI fjiFJ flkFK fraFR froFO fsmFM gabGA gbrGB geoGE ggyGG ghaGH gibGI ginGN glpGP gmbGM gnbGW gnqGQ grcGR grdGD grlGL gtmGT gufGF gumGU guyGY hkgHK hndHN hrvHR htiHT hunHU idnID imnIM indIN iotIO irlIE irnIR irqIQ islIS isrIL itaIT jamJM jeyJE jorJO jpnJP kazKZ kenKE kgzKG khmKH kirKI knaKN korKR kwtKW laoLA lbnLB lbrLR lbyLY lcaLC lieLI lkaLK lsoLS ltuLT luxLU lvaLV macMO mafMF marMA mcoMC mdaMD mdgMG mdvMV mexMX mhlMH mkdMK mliML mltMT mmrMM mneME mngMN mnpMP mozMZ mrtMR msrMS mtqMQ musMU mwiMW mysMY mytYT namNA nclNC nerNE nfkNF ngaNG nicNI niuNU nldNL norNO nplNP nruNR nzlNZ omnOM pakPK panPA pcnPN perPE phlPH plwPW pngPG polPL priPR prkKP prtPT pryPY psePS pyfPF qatQA reuRE rouRO rusRU rwaRW sauSA sdnSD senSN sgpSG shnSH sjmSJ slbSB sleSL slvSV smrSM somSO spmPM srbRS ssdSS stpST surSR svkSK svnSI sweSE swzSZ sxmSX sycSC syrSY tcaTC tcdTD tgoTG thaTH tjkTJ tklTK tkmTM tlsTL tonTO ttoTT tunTN turTR tuvTV twnTW tzaTZ ugaUG ukrUA umiUM uryUY usaUS uzbUZ vatVA vctVC venVE vgbVG virVI vnmVN vutVU wlfWF wsmWS xksXK xkkXK yemYE zafZA zmbZM zweZW')
+  .split(' ').map((x) => [x.slice(0, 3), x.slice(3)]));
+async function geoData() {
+  const out = { gscEnd: end, gsc: { he: {}, en: {} }, ga: (ga && ga.countries) || {} };
+  for (let d = new Date(csvMain.slice(0, 7) + '-01T00:00:00Z'); iso(d) <= end; d.setUTCMonth(d.getUTCMonth() + 1)) {
+    const m = iso(d).slice(0, 7), last = iso(new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)));
+    for (const [k, filter] of [['he', heFilter], ['en', enFilter]]) {
+      const rows = await gsc({ startDate: iso(d), endDate: last < end ? last : end, dimensions: ['country'], rowLimit: 1000, dimensionFilterGroups: filter });
+      const by = new Map();
+      for (const r of rows) {
+        const c = ISO2[r.keys[0].toLowerCase()] || '', b = by.get(c) || [0, 0, 0];
+        b[0] += r.clicks; b[1] += r.impressions; b[2] += r.position * r.impressions; by.set(c, b);
+      }
+      out.gsc[k][m] = [...by].map(([c, b]) => [c, Math.round(b[0]), Math.round(b[1]), +(b[2] / (b[1] || 1)).toFixed(1)]);
+    }
+  }
+  return out;
+}
+let geo = null;
+try { geo = await geoData(); console.log(`Countries: ${Object.keys(geo.gsc.he).length} months of Search Console, Analytics for ${Object.keys(geo.ga).join(', ') || 'none'}.`); } catch (e) { console.log(`Countries not refreshed: ${e.message}`); }
+if (ga) delete ga.countries;
+
 // ---------- write data.js ----------
 const out = `// Written by scripts/refresh.mjs. Do not edit by hand: the daily refresh replaces this file.
 // Google Search Console, daily: date,clicks,impressions,avg position
@@ -271,6 +304,7 @@ queries: ${JSON.stringify(queries)},
 pages: ${JSON.stringify(pages)},
 topBySite: ${JSON.stringify(topBySite)},
 ga: ${JSON.stringify(ga)},
+geo: ${JSON.stringify(geo)},
 'csv-main': \`${csvMain}\`,
 'csv-en': \`${csvEn}\`,
 'csv-he': \`${csvHe}\`,
