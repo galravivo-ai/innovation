@@ -190,6 +190,11 @@ td.lead { font-weight: 700; }
 .thinking { color: var(--muted); font-style: normal; }
 .thinking::after { content: ""; display: inline-block; width: 1.2em; text-align: start; animation: dots 1.2s steps(4) infinite; }
 @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+/* countries tab */
+.more { align-self: flex-start; margin-top: .7rem; font: inherit; font-size: .88rem; font-weight: 700; padding: .5rem .9rem; border: 1px solid var(--fg); border-radius: 0; background: transparent; color: var(--fg); cursor: pointer; }
+.more:hover { background: var(--tint); }
+.more[hidden] { display: none; }
+
 /* page lookup tab */
 .lookup-box { display: flex; flex-direction: column; gap: .45rem; }
 .lookup-box label { font-weight: 700; font-size: .92rem; }

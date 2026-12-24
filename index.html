@@ -37,6 +37,7 @@
       <button type="button" role="tab" data-go="gsc">חיפוש בגוגל</button>
       <button type="button" role="tab" data-go="sites">תנועה לאתר</button>
       <button type="button" role="tab" data-go="ai">תנועה מכלי AI</button>
+      <button type="button" role="tab" data-go="geo">מדינות</button>
       <button type="button" role="tab" data-go="pages">דפים נצפים</button>
       <button type="button" role="tab" data-go="lookup">בדיקת עמוד</button>
       <button type="button" role="tab" data-go="winners">דפי זוכים</button>
@@ -135,6 +136,20 @@
       <h3>כניסות לפי כלי AI</h3>
       <span class="cnote">עמודי הנחיתה המובילים מכלי AI: מסלול תנופה, עמוד הבית, מסלול Pre-Seed ומסלול מהיר להארכת ה־Runway (Early Growth).</span>
       <div class="scroll"><table id="ai-table"><thead><tr><th>ערוץ</th><th class="num q3">סשנים Q3</th><th class="num q3">משתמשים Q3</th><th class="num">סשנים Q2</th><th class="num">משתמשים Q2</th><th class="num">שינוי בממוצע יומי</th></tr></thead><tbody></tbody></table></div>
+    </div>
+  </section>
+
+  <section class="sec" id="geo" hidden>
+    <div class="sechead"><h2>פילוח לפי מדינות</h2><span class="src live" id="geo-q-label"></span></div>
+    <p>מאילו מדינות מגיעים לאתר: קליקים וחשיפות מ־Google Search Console, וסשנים ומשתמשים מ־Google Analytics, לפי הרבעון או החודש שנבחרו. <span id="geo-note"></span></p>
+    <div class="tiles" id="geo-tiles"></div>
+    <div class="note" id="geo-bots" hidden></div>
+    <div class="card"><h3>קליקים מגוגל מחוץ לישראל, לפי חודש</h3><span class="cnote" id="geo-chart-note"></span><div class="chart" id="geo-chart"></div></div>
+    <div class="grid">
+      <div class="card"><h3>חיפוש בגוגל</h3><span class="cnote">Google Search Console, מסודר לפי קליקים. "חלק" = מתוך כל הקליקים לאתר.</span>
+        <div class="scroll"><table id="geo-gsc"><thead><tr><th></th></tr></thead><tbody></tbody></table></div><button type="button" class="more" id="geo-gsc-more" hidden></button></div>
+      <div class="card"><h3>תנועה לאתר</h3><span class="cnote" id="geo-ga-note"></span>
+        <div class="scroll"><table id="geo-ga"><thead><tr><th></th></tr></thead><tbody></tbody></table></div><button type="button" class="more" id="geo-ga-more" hidden></button></div>
     </div>
   </section>
 
