@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="style.css">
+<script>/* GitHub lets browsers keep files for 10 minutes: asking by the minute keeps the page, its code and its data on the same version */ var fresh = '?t=' + Math.floor(Date.now() / 6e4); document.write('<link rel="stylesheet" href="style.css' + fresh + '">');</script>
 </head>
 <body>
 <header class="hero" id="top">
@@ -92,6 +92,10 @@
       <div class="card"><h3 id="main-chart-title">קליקים מגוגל</h3><span class="cnote" id="main-chart-note"></span><div class="chart" id="main-chart"></div></div>
       <div class="card"><h3 id="en-chart-title">חשיפות בגוגל</h3><span class="cnote" id="en-chart-note"></span><div class="chart" id="en-chart"></div></div>
     </div>
+    <div class="card" id="cc-gsc-card" hidden>
+      <h3>מאילו מדינות מגיעים מגוגל</h3><span class="cnote" id="cc-gsc-note"></span>
+      <div class="scroll"><table id="cc-gsc"><thead><tr><th></th></tr></thead><tbody></tbody></table></div><button type="button" class="more" id="cc-gsc-more" hidden></button>
+    </div>
     <div class="grid">
       <div class="card">
         <h3>ביטויי החיפוש המובילים</h3><span class="cnote" id="top-q-note"></span>
@@ -101,10 +105,6 @@
         <h3>הדפים המובילים בגוגל</h3><span class="cnote" id="top-p-note"></span>
         <div class="scroll"><table id="gsc-pages"><thead><tr><th>דף</th><th class="num">קליקים</th><th class="num">חשיפות</th><th class="num">מיקום</th></tr></thead><tbody></tbody></table></div>
       </div>
-    </div>
-    <div class="card" id="cc-gsc-card" hidden>
-      <h3>מאילו מדינות מגיעים מגוגל</h3><span class="cnote" id="cc-gsc-note"></span>
-      <div class="scroll"><table id="cc-gsc"><thead><tr><th></th></tr></thead><tbody></tbody></table></div><button type="button" class="more" id="cc-gsc-more" hidden></button>
     </div>
   </section>
 
@@ -223,7 +223,6 @@
 </aside>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
-<script>/* the data file changes every morning: ask for it by the hour so browsers do not show yesterday's copy */ document.write('<script src="data.js?h=' + Math.floor(Date.now() / 36e5) + '"><\/script>');</script>
-<script src="app.js"></script>
+<script>document.write('<script src="data.js' + fresh + '"><\/script><script src="app.js' + fresh + '"><\/script>');</script>
 </body>
 </html>
