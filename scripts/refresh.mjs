@@ -36,11 +36,11 @@ const daysAgo = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() - n);
 
 // ---------- Search Console ----------
 const gscToken = await accessToken('https://www.googleapis.com/auth/webmasters.readonly');
-async function gsc(body) {
-  const url = `https://searchconsole.googleapis.com/webmasters/v3/sites/${encodeURIComponent(config.gsc.site)}/searchAnalytics/query`;
+async function gsc(body, site = config.gsc.site) {
+  const url = `https://searchconsole.googleapis.com/webmasters/v3/sites/${encodeURIComponent(site)}/searchAnalytics/query`;
   const res = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${gscToken}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const json = await res.json();
-  if (!res.ok) throw new Error(`Search Console refused the request for ${config.gsc.site}: ${json.error?.message || res.status}. Is the service account added as a user on this property?`);
+  if (!res.ok) throw new Error(`Search Console refused the request for ${site}: ${json.error?.message || res.status}. Is the service account added as a user on this property?`);
   return json.rows || [];
 }
 const end = daysAgo(config.gsc.lagDays ?? 2);
@@ -275,20 +275,40 @@ try { await writePageData(); } catch (e) { console.log(`pages-data.js not refres
 // Search Console names countries by ISO alpha-3 code, Analytics by alpha-2; both are stored as alpha-2 ('' = unknown).
 const ISO2 = Object.fromEntries(('abwAW afgAF agoAO aiaAI alaAX albAL andAD areAE argAR armAM asmAS atgAG ausAU autAT azeAZ bdiBI belBE benBJ besBQ bfaBF bgdBD bgrBG bhrBH bhsBS bihBA blmBL blrBY blzBZ bmuBM bolBO braBR brbBB brnBN btnBT bwaBW cafCF canCA cckCC cheCH chlCL chnCN civCI cmrCM codCD cogCG cokCK colCO comKM cpvCV criCR cubCU cuwCW cxrCX cymKY cypCY czeCZ deuDE djiDJ dmaDM dnkDK domDO dzaDZ ecuEC egyEG eriER espES estEE ethET finFI fjiFJ flkFK fraFR froFO fsmFM gabGA gbrGB geoGE ggyGG ghaGH gibGI ginGN glpGP gmbGM gnbGW gnqGQ grcGR grdGD grlGL gtmGT gufGF gumGU guyGY hkgHK hndHN hrvHR htiHT hunHU idnID imnIM indIN iotIO irlIE irnIR irqIQ islIS isrIL itaIT jamJM jeyJE jorJO jpnJP kazKZ kenKE kgzKG khmKH kirKI knaKN korKR kwtKW laoLA lbnLB lbrLR lbyLY lcaLC lieLI lkaLK lsoLS ltuLT luxLU lvaLV macMO mafMF marMA mcoMC mdaMD mdgMG mdvMV mexMX mhlMH mkdMK mliML mltMT mmrMM mneME mngMN mnpMP mozMZ mrtMR msrMS mtqMQ musMU mwiMW mysMY mytYT namNA nclNC nerNE nfkNF ngaNG nicNI niuNU nldNL norNO nplNP nruNR nzlNZ omnOM pakPK panPA pcnPN perPE phlPH plwPW pngPG polPL priPR prkKP prtPT pryPY psePS pyfPF qatQA reuRE rouRO rusRU rwaRW sauSA sdnSD senSN sgpSG shnSH sjmSJ slbSB sleSL slvSV smrSM somSO spmPM srbRS ssdSS stpST surSR svkSK svnSI sweSE swzSZ sxmSX sycSC syrSY tcaTC tcdTD tgoTG thaTH tjkTJ tklTK tkmTM tlsTL tonTO ttoTT tunTN turTR tuvTV twnTW tzaTZ ugaUG ukrUA umiUM uryUY usaUS uzbUZ vatVA vctVC venVE vgbVG virVI vnmVN vutVU wlfWF wsmWS xksXK xkkXK yemYE zafZA zmbZM zweZW')
   .split(' ').map((x) => [x.slice(0, 3), x.slice(3)]));
-// Only the whole domain is asked for: with a page filter (Hebrew / English) Google returns a small, skewed part of the clicks by country.
-// daily: clicks and impressions per day from `start`, for the leading countries; every other country is summed under '*'.
+// daily: clicks and impressions per day from `start`, whole domain, for the leading countries; every other country is summed under '*'.
+// With a page filter Google returns only part of the clicks by country, so:
+//   en     = the English pages from their own Search Console property (complete), when the service account can read it
+//   sample = the partial answer for each site, used by the page to estimate the split when there is no such property
 const TOP_COUNTRIES = 40;
 async function countryData() {
-  const start = csvMain.slice(0, 10), at = (d) => Math.round((Date.parse(d) - Date.parse(start)) / 864e5), n = at(end) + 1, all = new Map();
-  const add = (map, cc, i, r) => { let v = map.get(cc); if (!v) map.set(cc, v = { c: Array(n).fill(0), i: Array(n).fill(0) }); v.c[i] += Math.round(r.clicks ?? r.c); v.i[i] += Math.round(r.impressions ?? r.i); };
+  const start = csvMain.slice(0, 10), at = (d) => Math.round((Date.parse(d) - Date.parse(start)) / 864e5), n = at(end) + 1;
+  const months = [];
   for (let d = new Date(start.slice(0, 7) + '-01T00:00:00Z'); iso(d) <= end; d.setUTCMonth(d.getUTCMonth() + 1)) {
     const last = iso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)));
-    const rows = await gsc({ startDate: iso(d) < start ? start : iso(d), endDate: last < end ? last : end, dimensions: ['date', 'country'], rowLimit: 25000 });
-    for (const r of rows) add(all, ISO2[r.keys[1].toLowerCase()] || '', at(r.keys[0]), r);
+    months.push([iso(d) < start ? start : iso(d), last < end ? last : end]);
   }
-  const total = (v) => v.c.reduce((a, b) => a + b, 0), keep = [...all].sort((x, y) => total(y[1]) - total(x[1])), daily = new Map(keep.slice(0, TOP_COUNTRIES));
-  for (const [, v] of keep.slice(TOP_COUNTRIES)) for (let i = 0; i < n; i++) if (v.i[i] || v.c[i]) add(daily, '*', i, { c: v.c[i], i: v.i[i] });
-  return { start, end, daily: Object.fromEntries(daily), ai: (ga && ga.aiCountries) || {} };
+  let top = null;
+  const pull = async (filter, site) => {
+    const map = new Map();
+    for (const [a, b] of months) {
+      const rows = await gsc({ startDate: a, endDate: b, dimensions: ['date', 'country'], rowLimit: 25000, dimensionFilterGroups: filter }, site);
+      for (const r of rows) {
+        const k = ISO2[r.keys[1].toLowerCase()] || '', cc = !top || top.has(k) ? k : '*', i = at(r.keys[0]);
+        if (!map.has(cc)) map.set(cc, { c: Array(n).fill(0), i: Array(n).fill(0) });
+        map.get(cc).c[i] += Math.round(r.clicks); map.get(cc).i[i] += Math.round(r.impressions);
+      }
+    }
+    return map;
+  };
+  const total = (v) => v.c.reduce((a, b) => a + b, 0);
+  top = new Set([...await pull()].sort((x, y) => total(y[1]) - total(x[1])).slice(0, TOP_COUNTRIES).map((x) => x[0]));
+  const daily = Object.fromEntries(await pull());
+  let en = null, enError = null, sample = null;
+  if (config.gsc.enProperty) {
+    try { const m = await pull(undefined, config.gsc.enProperty); if (m.size) en = Object.fromEntries(m); else enError = 'empty'; } catch (e) { enError = 'no access'; console.log(e.message); }
+  }
+  if (!en) sample = { he: Object.fromEntries(await pull(heFilter)), en: Object.fromEntries(await pull(enFilter)) };
+  return { start, end, daily, en, enError, sample, ai: (ga && ga.aiCountries) || {} };
 }
 let countries = null;
 try { countries = await countryData(); console.log(`Countries: ${Object.keys(countries.daily).length} rows, AI for ${Object.keys(countries.ai).join(', ') || 'none'}.`); } catch (e) { console.log(`Countries not refreshed: ${e.message}`); }

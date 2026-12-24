@@ -4,7 +4,8 @@
     "start": "2025-07-01",
     "lagDays": 2,
     "topDays": 90,
-    "enPathContains": "innovationisrael.org.il/en/"
+    "enPathContains": "innovationisrael.org.il/en/",
+    "enProperty": "https://innovationisrael.org.il/en/"
   },
   "ga": {
     "start": "2025-07-01",
