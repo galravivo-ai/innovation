@@ -276,6 +276,7 @@ function renderStatic() {
 }
 const monthsIn = (id) => { const p = period(id), out = []; if (!p) return out; for (let d = toDate(p.start.slice(0, 7) + '-01'); iso(d) <= p.end; d.setUTCMonth(d.getUTCMonth() + 1)) out.push(iso(d).slice(0, 7)); return out; };
 // period chosen on the Analytics tabs: quarters and months that have data for that tab and the chosen site
+const hasGeo = !!(D.geo && D.geo.gsc.all);
 const buildGaQ = () => {
   const withPages = M.periods.filter((p) => M.pages[site] && (M.pages[site][p.id] || []).length).map((p) => p.id);
   return {
@@ -284,7 +285,7 @@ const buildGaQ = () => {
     pages: withPages.length ? withPages : [DEFAULT_Q],
     winners: ['Q3 2026'],
     lookup: M.live ? M.periods.map((p) => p.id) : null,
-    geo: D.geo ? M.periods.filter((p) => monthsIn(p.id).some((m) => D.geo.gsc[site][m])).map((p) => p.id) : null,
+    geo: hasGeo ? M.periods.filter((p) => monthsIn(p.id).some((m) => D.geo.gsc.all[m])).map((p) => p.id) : null,
   };
 };
 let GA_Q = buildGaQ();
@@ -536,8 +537,8 @@ function geoGsc(s, id) {
   const by = new Map();
   for (const m of ms) for (const [cc, clicks, impr, pos] of D.geo.gsc[s][m]) { const b = by.get(cc) || { cc, c: 0, i: 0, pw: 0 }; b.c += clicks; b.i += impr; b.pw += pos * impr; by.set(cc, b); }
   const rows = [...by.values()].map((b) => ({ ...b, p: b.i ? b.pw / b.i : null })).sort((x, y) => y.c - x.c || y.i - x.i);
-  // Search Console attaches a country to only part of the clicks: site = every click in the same months, cover = the part with a country
-  const total = d3.sum(rows, (r) => r.c), siteClicks = d3.sum(GSC[s].filter((r) => ms.includes(r.d.slice(0, 7))), (r) => r.c);
+  // s: 'all' = the whole domain, complete. 'he' / 'en' are samples: Google drops most clicks by country once pages are filtered (cover = the part it returned)
+  const total = d3.sum(rows, (r) => r.c), siteClicks = d3.sum(GSC[s === 'all' ? 'main' : s].filter((r) => ms.includes(r.d.slice(0, 7))), (r) => r.c);
   return { rows, total, site: siteClicks, cover: siteClicks ? total / siteClicks : 1, full: ms.length === all.length && period(id).end <= D.geo.gscEnd };
 }
 function geoGa(s, id) {
@@ -550,45 +551,45 @@ const isAbroad = (r) => r.cc && r.cc !== 'IL';
 const abroad = (set, f) => d3.sum(set.rows.filter(isAbroad), (r) => r[f]);
 const GEO_TOP = 12, geoAll = { gsc: false, ga: false };
 function renderGeo() {
-  if (!D.geo || !GA_Q.geo) return;
-  const q = pick('geo'), pq = prevOf(q), cur = geoGsc(site, q), ga = geoGa(site, q);
+  if (!hasGeo || !GA_Q.geo) return;
+  const q = pick('geo'), pq = prevOf(q), cur = geoGsc('all', q), one = geoGsc(site, q), ga = geoGa(site, q);
   // the previous period is shown only when both periods are complete, otherwise part of a month faces a whole one
   const ended = period(q).end < M.end;
-  const p0 = pq ? geoGsc(site, pq) : null, prev = cur && cur.full && p0 && p0.full ? p0 : null, gaPrev = ended && ga && pq ? geoGa(site, pq) : null;
-  $('geo-q-label').textContent = 'Search Console + Google Analytics · ' + SITE_NAME[site] + ' · ' + qLabel(q);
+  const p0 = pq ? geoGsc('all', pq) : null, prev = cur && cur.full && p0 && p0.full ? p0 : null, gaPrev = ended && ga && pq ? geoGa(site, pq) : null;
+  $('geo-q-label').textContent = qLabel(q);
   $('geo-note').textContent = cur && !cur.full ? (period(q).end > D.geo.gscEnd ? 'נתוני Search Console בתקופה זו הם עד ' + heDate(D.geo.gscEnd) + ', ולכן אין השוואה לתקופה הקודמת.' : 'נתוני Search Console קיימים רק לחלק מהתקופה הזו.') : '';
   const tl = $('geo-tiles'); tl.replaceChildren();
   if (cur) {
-    const ab = abroad(cur, 'c'), ab0 = prev ? abroad(prev, 'c') : null, part = cur.cover < 0.95;
-    tile(tl, 'קליקים מגוגל מחוץ לישראל', fmt(ab), ['מתוך ' + fmt(cur.total) + ' קליקים' + (part ? ' ששויכו למדינה' : '')]);
-    tile(tl, 'חלק הקליקים מחוץ לישראל', cur.total ? pct1(ab / cur.total) : '—', prev && prev.total ? [prevWord(q), pv(pct1(ab0 / prev.total))] : [part ? 'מתוך הקליקים ששויכו למדינה' : 'מכלל הקליקים לאתר']);
+    const ab = abroad(cur, 'c'), ab0 = prev ? abroad(prev, 'c') : null;
+    tile(tl, 'קליקים מגוגל מחוץ לישראל', fmt(ab), ab0 ? [chipEl(ab / ab0 - 1), prevWord(q), pv(fmt(ab0))] : ['מתוך ' + fmt(cur.total) + ' קליקים']);
+    tile(tl, 'חלק הקליקים מחוץ לישראל', cur.total ? pct1(ab / cur.total) : '—', prev && prev.total ? [prevWord(q), pv(pct1(ab0 / prev.total))] : ['מכלל הקליקים לאתר']);
     const lead = cur.rows.find(isAbroad);
     if (lead) tile(tl, 'המדינה המובילה בחיפוש, אחרי ישראל', countryName(lead.cc), [pv(fmt(lead.c)), ' קליקים · ', pv(fmt(lead.i)), ' חשיפות']);
   }
-  if (ga) tile(tl, 'חלק הסשנים מחוץ לישראל', pct1(abroad(ga, 's') / ga.total), gaPrev ? [prevWord(q), pv(pct1(abroad(gaPrev, 's') / gaPrev.total))] : ['Google Analytics']);
-  else tile(tl, 'חלק הסשנים מחוץ לישראל', NOT_MEASURED, ['Google Analytics לא מדד את האתר בתקופה זו']);
+  if (ga) tile(tl, 'חלק הסשנים מחוץ לישראל, ' + SITE_NAME[site], pct1(abroad(ga, 's') / ga.total), gaPrev ? [prevWord(q), pv(pct1(abroad(gaPrev, 's') / gaPrev.total))] : ['Google Analytics']);
+  else tile(tl, 'חלק הסשנים מחוץ לישראל, ' + SITE_NAME[site], NOT_MEASURED, ['Google Analytics לא מדד את האתר בתקופה זו']);
 
-  $('geo-cover').hidden = !cur || cur.cover >= 0.95;
-  if (cur && cur.cover < 0.95) $('geo-cover').replaceChildren(el('b', '', 'איך לקרוא את המספרים: '), document.createTextNode('בפילוח לפי מדינה Google Search Console מחזיר רק חלק מהקליקים. בתקופה זו שויכו למדינה ' + fmt(cur.total) + ' מתוך ' + fmt(cur.site) + ' קליקים (' + pct1(cur.cover) + '). לכן כדאי להסתכל על החלק של כל מדינה ועל הסדר ביניהן, ולא על מספר הקליקים עצמו. סך הקליקים המלא נמצא בטאב "חיפוש בגוגל".'));
+  const inSite = one && new Map(one.rows.map((r) => [r.cc, r.c]));
+  $('geo-gsc-note').textContent = 'Google Search Console, עברית ואנגלית יחד, מסודר לפי קליקים.' + (one ? ' העמודה "' + SITE_NAME[site] + '*" חלקית: כשמפרידים בין האתרים, Google מחזיר לפי מדינה רק ' + pct1(one.cover) + ' מהקליקים, ולכן היא מתאימה להתרשמות בלבד.' : '');
 
   // Israel keeps its place in the list but not a bar: it would flatten every other country
   const table = (key, set, before, f, cols, head) => {
     const rows = set ? set.rows : [], shown = geoAll[key] ? rows : rows.slice(0, GEO_TOP), max = d3.max(rows.filter(isAbroad), (r) => r[f]) || 1;
-    const old = before && before.total && new Map(before.rows.map((r) => [r.cc, r[f] / before.total]));
+    const old = before && new Map(before.rows.map((r) => [r.cc, r[f]]));
     const share = (v) => (v && v < 0.001 ? '<0.1%' : pct1(v));
     fillTable('geo-' + key, shown, [
       { f: (r) => countryName(r.cc) },
       { cls: (r) => 'num' + (isAbroad(r) ? ' bar' : ' lead'), w: (r) => (isAbroad(r) ? r[f] / max * 100 : 0).toFixed(1) + '%', f: (r) => fmt(r[f]) },
+      ...(old ? [{ cls: 'num', f: (r) => fmt(old.get(r.cc) || 0) }] : []),
       { cls: 'num', f: (r) => share(set.total ? r[f] / set.total : 0) },
-      ...(old ? [{ cls: 'num', f: (r) => share(old.get(r.cc) || 0) }] : []),
       ...cols,
     ]);
-    setHead('geo-' + key, old ? [...head.slice(0, 3), 'חלק ' + qShort(pq), ...head.slice(3)] : head, () => false);
+    setHead('geo-' + key, old ? [...head.slice(0, 2), qShort(pq), ...head.slice(2)] : head, () => false);
     const b = $('geo-' + key + '-more');
     b.hidden = rows.length <= GEO_TOP;
     b.textContent = geoAll[key] ? 'הצגת המובילות בלבד' : 'הצגת הרשימה המלאה (' + rows.length + ')';
   };
-  table('gsc', cur, prev, 'c', [{ cls: 'num', f: (r) => fmt(r.i) }, { cls: 'num', f: (r) => r.i ? pct1(r.c / r.i) : '—' }, { cls: 'num', f: (r) => r.p == null ? '—' : r.p.toFixed(1) }], ['מדינה', 'קליקים', 'חלק', 'חשיפות', 'CTR', 'מיקום']);
+  table('gsc', cur, prev, 'c', [{ cls: 'num', f: (r) => fmt(r.i) }, { cls: 'num', f: (r) => r.i ? pct1(r.c / r.i) : '—' }, { cls: 'num', f: (r) => r.p == null ? '—' : r.p.toFixed(1) }, ...(one ? [{ cls: 'num', f: (r) => fmt(inSite.get(r.cc) || 0) }] : [])], ['מדינה', 'קליקים', 'חלק', 'חשיפות', 'CTR', 'מיקום', ...(one ? [SITE_NAME[site] + '*'] : [])]);
   table('ga', ga, gaPrev, 's', [{ cls: 'num', f: (r) => fmt(r.u) }], ['מדינה', 'סשנים', 'חלק', 'משתמשים']);
   $('geo-ga').hidden = !ga;
   $('geo-ga-note').textContent = ga ? 'Google Analytics, מסודר לפי סשנים. המדינה נקבעת לפי כתובת ה־IP, ולכן גלישה דרך VPN או שרתים נספרת במדינה שבה הם נמצאים.'
@@ -600,11 +601,11 @@ function renderGeo() {
   drawGeoChart();
 }
 function drawGeoChart() {
-  if (tab !== 'geo' || !D.geo) return;
-  const inQ = monthsIn(pick('geo')), src = D.geo.gsc[site];
+  if (tab !== 'geo' || !hasGeo) return;
+  const inQ = monthsIn(pick('geo')), src = D.geo.gsc.all;
   const rows = Object.keys(src).sort().map((m) => { const set = { rows: src[m].map(([cc, c]) => ({ cc, c })) }; return { m, c: abroad(set, 'c'), share: abroad(set, 'c') / (d3.sum(set.rows, (r) => r.c) || 1) }; });
-  $('geo-chart-note').textContent = SITE_NAME[site] + ' · בצבע: ' + qLabel(pick('geo')) + '. החודש האחרון חלקי (עד ' + heDate(D.geo.gscEnd) + ').';
-  barChart($('geo-chart'), rows, { x: (d) => d.m, y: (d) => +(d.share * 100).toFixed(1), label: (d) => qShort(d.m), tipLabel: (d) => qLabel(d.m) + ' · אחוז הקליקים מחוץ לישראל', hi: (d) => inQ.includes(d.m), fmtY: (v) => v + '%' });
+  $('geo-chart-note').textContent = 'כל האתר, עברית ואנגלית יחד · בצבע: ' + qLabel(pick('geo')) + '. החודש האחרון חלקי (עד ' + heDate(D.geo.gscEnd) + ').';
+  barChart($('geo-chart'), rows, { x: (d) => d.m, y: (d) => d.c, label: (d) => qShort(d.m), tipLabel: (d) => qLabel(d.m) + ' · ' + pct1(d.share) + ' מהקליקים', hi: (d) => inQ.includes(d.m), fmtY: (v) => d3.format('~s')(v) });
 }
 for (const k of ['gsc', 'ga']) $('geo-' + k + '-more').addEventListener('click', () => { geoAll[k] = !geoAll[k]; renderGeo(); });
 
@@ -739,7 +740,7 @@ document.querySelectorAll('.site-switch button').forEach((b) => {
 });
 
 // ---------- tabs: each one is its own screen ----------
-if (!D.geo) document.querySelector('.nav [data-go="geo"]').remove(); // no country data yet
+if (!hasGeo) document.querySelector('.nav [data-go="geo"]').remove(); // no country data yet
 const TABS = [...document.querySelectorAll('.nav button')].map((b) => b.dataset.go);
 const GA_TABS = ['sites', 'ai', 'pages', 'winners', 'lookup', 'geo'];
 let tab = null;
@@ -877,21 +878,22 @@ const TOOLS = [
   },
   {
     name: 'country_breakdown',
-    description: 'Traffic by country for one site and period. Search Console: clicks, impressions, average position and share (0-1) of the clicks that have a country. Search Console attaches a country to only part of the clicks (coverage), and that part changes between periods: compare shares, never click counts, between periods, and mention the coverage. Google Analytics: sessions, users and share of sessions; null where tracking was off. Returns the top 25 countries of each source, totals, the part from outside Israel, and the same totals for the previous period. A large share of sessions with about one session per user is probably automated traffic; say so. Set country to get one country with its monthly Search Console history.',
+    description: 'Traffic by country for one period, compared with the previous period. search_console is the whole domain (Hebrew and English together) and is complete: use it for Search Console questions. search_console_site_sample is the chosen site only and is an incomplete, skewed sample (coverage = the part of the clicks Google returned): use it only for a rough impression of which countries appear, always say that it is partial, and never compare it between periods. analytics is sessions and users of the chosen site; null where tracking was off; a large share of sessions with about one session per user is probably automated traffic, say so. Top 25 countries of each source; shares are 0-1. Set country to get one country with its monthly Search Console history (whole domain).',
     inputSchema: { type: 'object', properties: { site: { type: 'string', enum: ['he', 'en'], description: 'Default: the site chosen in the dashboard' }, period: { type: 'string', description: 'A quarter like "Q3 2026" or a month like "2026-08"; default: the period chosen in the dashboard' }, country: { type: 'string', description: 'Optional ISO alpha-2 code, e.g. "US"' } } },
     execute: (a) => {
-      if (!D.geo) throw new Error('No country data yet');
+      if (!hasGeo) throw new Error('No country data yet');
       const s = a.site === 'en' || a.site === 'he' ? a.site : site;
       if (a.period && !period(a.period)) throw new Error('Unknown period; use one of: ' + M.periods.map((p) => p.id).join(', '));
       const q = a.period || pick('geo'), pq = prevOf(q), cc = a.country ? String(a.country).toUpperCase() : null;
       const one = (id) => {
-        const g = geoGsc(s, id), v = geoGa(s, id), keep = (rows) => (cc ? rows.filter((r) => r.cc === cc) : rows.slice(0, 25));
+        const g = geoGsc('all', id), sm = geoGsc(s, id), v = geoGa(s, id), keep = (rows) => (cc ? rows.filter((r) => r.cc === cc) : rows.slice(0, 25));
         return { period: id,
-          search_console: g && { complete: g.full, clicks_with_country: g.total, all_site_clicks: g.site, coverage: +g.cover.toFixed(3), clicks_outside_israel: abroad(g, 'c'), countries: keep(g.rows).map((r) => ({ country: countryName(r.cc), code: r.cc, clicks: r.c, impressions: r.i, position: r.p == null ? null : +r.p.toFixed(1), share: g.total ? +(r.c / g.total).toFixed(4) : 0 })) },
+          search_console: g && { complete: g.full, total_clicks: g.total, clicks_outside_israel: abroad(g, 'c'), countries: keep(g.rows).map((r) => ({ country: countryName(r.cc), code: r.cc, clicks: r.c, impressions: r.i, position: r.p == null ? null : +r.p.toFixed(1), share: g.total ? +(r.c / g.total).toFixed(4) : 0 })) },
+          search_console_site_sample: sm && { coverage: +sm.cover.toFixed(3), countries: keep(sm.rows).slice(0, 10).map((r) => ({ country: countryName(r.cc), code: r.cc, clicks: r.c })) },
           analytics: v && { total_sessions: v.total, sessions_outside_israel: abroad(v, 's'), countries: keep(v.rows).map((r) => ({ country: countryName(r.cc), code: r.cc, sessions: r.s, users: r.u, share: +(r.s / v.total).toFixed(4) })) } };
       };
       const res = { site: s, search_console_until: D.geo.gscEnd, current: one(q), previous: pq ? one(pq) : null };
-      if (cc) res.monthly_search_console = Object.entries(D.geo.gsc[s]).map(([m, rows]) => { const r = rows.find((x) => x[0] === cc); return { month: m, clicks: r ? r[1] : 0, impressions: r ? r[2] : 0 }; });
+      if (cc) res.monthly_search_console = Object.entries(D.geo.gsc.all).map(([m, rows]) => { const r = rows.find((x) => x[0] === cc); return { month: m, clicks: r ? r[1] : 0, impressions: r ? r[2] : 0 }; });
       return res;
     },
   },
