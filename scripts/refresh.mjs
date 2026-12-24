@@ -287,6 +287,18 @@ async function geoData() {
       out.gsc[k][m] = [...by].map(([c, b]) => [c, Math.round(b[0]), Math.round(b[1]), +(b[2] / (b[1] || 1)).toFixed(1)]);
     }
   }
+  // temporary: compare ways of asking for one month, to see which returns every click
+  const pm = iso(new Date(Date.UTC(+end.slice(0, 4), +end.slice(5, 7) - 2, 1))).slice(0, 7);
+  const span = { startDate: pm + '-01', endDate: iso(new Date(Date.UTC(+pm.slice(0, 4), +pm.slice(5, 7), 0))), rowLimit: 25000 };
+  const sum = (rows) => [rows.length, Math.round(rows.reduce((a, r) => a + r.clicks, 0)), Math.round(rows.reduce((a, r) => a + r.impressions, 0))];
+  out.probe = { month: pm };
+  for (const [k, groups] of [['all', undefined], ['he', heFilter], ['en', enFilter]]) {
+    const o = out.probe[k] = {};
+    const tryIt = async (name, body) => { try { o[name] = sum(await gsc({ ...span, ...body })); } catch (e) { o[name] = e.message.slice(0, 160); } };
+    for (const dims of [[], ['date'], ['country'], ['date', 'country'], ['country', 'device'], ['country', 'page'], ['device']]) await tryIt(dims.join('+') || 'none', { dimensions: dims, dimensionFilterGroups: groups });
+    for (const cc of ['isr', 'usa']) await tryIt('only ' + cc, { dimensions: [], dimensionFilterGroups: [{ filters: [...(groups ? groups[0].filters : []), { dimension: 'country', operator: 'equals', expression: cc }] }] });
+    await tryIt('not isr', { dimensions: [], dimensionFilterGroups: [{ filters: [...(groups ? groups[0].filters : []), { dimension: 'country', operator: 'notEquals', expression: 'isr' }] }] });
+  }
   return out;
 }
 let geo = null;
