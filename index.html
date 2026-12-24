@@ -37,7 +37,6 @@
       <button type="button" role="tab" data-go="gsc">חיפוש בגוגל</button>
       <button type="button" role="tab" data-go="sites">תנועה לאתר</button>
       <button type="button" role="tab" data-go="ai">תנועה מכלי AI</button>
-      <button type="button" role="tab" data-go="geo">מדינות</button>
       <button type="button" role="tab" data-go="pages">דפים נצפים</button>
       <button type="button" role="tab" data-go="lookup">בדיקת עמוד</button>
       <button type="button" role="tab" data-go="winners">דפי זוכים</button>
@@ -103,6 +102,10 @@
         <div class="scroll"><table id="gsc-pages"><thead><tr><th>דף</th><th class="num">קליקים</th><th class="num">חשיפות</th><th class="num">מיקום</th></tr></thead><tbody></tbody></table></div>
       </div>
     </div>
+    <div class="card" id="cc-gsc-card" hidden>
+      <h3>מאילו מדינות מגיעים מגוגל</h3><span class="cnote" id="cc-gsc-note"></span>
+      <div class="scroll"><table id="cc-gsc"><thead><tr><th></th></tr></thead><tbody></tbody></table></div><button type="button" class="more" id="cc-gsc-more" hidden></button>
+    </div>
   </section>
 
   <section class="sec" id="sites">
@@ -137,19 +140,9 @@
       <span class="cnote">עמודי הנחיתה המובילים מכלי AI: מסלול תנופה, עמוד הבית, מסלול Pre-Seed ומסלול מהיר להארכת ה־Runway (Early Growth).</span>
       <div class="scroll"><table id="ai-table"><thead><tr><th>ערוץ</th><th class="num q3">סשנים Q3</th><th class="num q3">משתמשים Q3</th><th class="num">סשנים Q2</th><th class="num">משתמשים Q2</th><th class="num">שינוי בממוצע יומי</th></tr></thead><tbody></tbody></table></div>
     </div>
-  </section>
-
-  <section class="sec" id="geo" hidden>
-    <div class="sechead"><h2>פילוח לפי מדינות</h2><span class="src live" id="geo-q-label"></span></div>
-    <p>מאילו מדינות מגיעים לאתר, לפי הרבעון או החודש שנבחרו. נתוני החיפוש (Google Search Console) הם לכל האתר, עברית ואנגלית יחד. נתוני התנועה (Google Analytics) הם לאתר שנבחר למעלה. <span id="geo-note"></span></p>
-    <div class="tiles" id="geo-tiles"></div>
-    <div class="note" id="geo-bots" hidden></div>
-    <div class="card"><h3>קליקים מגוגל מחוץ לישראל, לפי חודש</h3><span class="cnote" id="geo-chart-note"></span><div class="chart" id="geo-chart"></div></div>
-    <div class="grid">
-      <div class="card"><h3>חיפוש בגוגל, כל האתר</h3><span class="cnote" id="geo-gsc-note"></span>
-        <div class="scroll"><table id="geo-gsc"><thead><tr><th></th></tr></thead><tbody></tbody></table></div><button type="button" class="more" id="geo-gsc-more" hidden></button></div>
-      <div class="card"><h3>תנועה לאתר</h3><span class="cnote" id="geo-ga-note"></span>
-        <div class="scroll"><table id="geo-ga"><thead><tr><th></th></tr></thead><tbody></tbody></table></div><button type="button" class="more" id="geo-ga-more" hidden></button></div>
+    <div class="card" id="cc-ai-card" hidden>
+      <h3>מאילו מדינות מגיעים מכלי AI</h3><span class="cnote" id="cc-ai-note"></span>
+      <div class="scroll"><table id="cc-ai"><thead><tr><th></th></tr></thead><tbody></tbody></table></div><button type="button" class="more" id="cc-ai-more" hidden></button>
     </div>
   </section>
 
