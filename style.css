@@ -184,6 +184,8 @@ td.lead { font-weight: 700; }
 .msg.bot b { font-weight: 800; color: var(--purple-ink); }
 .msg.bot ul { margin: .3rem 0; padding-inline-start: 1.1rem; }
 .msg.bot p + p, .msg.bot p + ul, .msg.bot ul + p { margin-top: .45rem; }
+.msg.bot table { width: auto; margin: .4rem 0; font-size: .85rem; border-collapse: collapse; }
+.msg.bot th, .msg.bot td { padding: .3rem .55rem; text-align: start; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .msg.bot .hd { font-weight: 800; display: block; margin-top: .3rem; }
 .msg.note-msg { align-self: stretch; max-width: none; background: none; border: 0; color: var(--muted); font-size: .8rem; padding: 0; }
 .msg.err { align-self: stretch; max-width: none; background: var(--down-bg); color: var(--down); font-size: .85rem; }

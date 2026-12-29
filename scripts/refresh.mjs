@@ -192,11 +192,6 @@ async function gaData() {
       winners = got;
     } catch (e) { console.log(`GA: winners pages skipped: ${e.message}`); }
   }
-  let winnersProbe = null;
-  try {
-    const one = async (dims, field, value, matchType = 'PARTIAL_REGEXP') => { const got = await perPeriod(whole.property, { dimensions: dims.map((name) => ({ name })), metrics: [{ name: 'sessions' }, { name: 'totalUsers' }], limit: 60, ...(field ? { dimensionFilter: { filter: { fieldName: field, stringFilter: { matchType, value } } } } : {}) }, (o, pid, d, m) => { if (pid === 'Q3 2026' || pid === 'Q2 2026') (o[pid] = o[pid] || []).push([...d, num(m[0]), num(m[1])]); }); return got; };
-    winnersProbe = { path: await one(['pagePath', 'pageTitle'], 'pagePath', 'invested-?companies'), landing: await one(['landingPage'], 'landingPage', 'invested-companies-202[56]'), total25: await one([], 'pagePath', 'invested-companies-2025'), total26: await one([], 'pagePath', 'invested-companies-2026') };
-  } catch (e) { winnersProbe = String(e.message); }
   // AI-tool sessions and users by country, per site and period: [ISO alpha-2 code or '' when unknown, sessions, users]
   const aiCountries = {};
   for (const s of cfg.sites) {
@@ -209,7 +204,7 @@ async function gaData() {
     } catch (e) { console.log(`GA: AI countries for ${s.name} skipped: ${e.message}`); }
   }
   console.log(`GA: ${sites.length} sites, ${periods.length} periods, AI ${ai ? 'ok' : 'missing'}, top pages for ${Object.keys(pages).join(', ') || 'none'}, views per page ${pageViews ? 'ok' : 'missing'}.`);
-  return { end: gaEnd, periods, sites, ai, aiBySite, pages, winners, winnersProbe, pageViews, aiCountries };
+  return { end: gaEnd, periods, sites, ai, aiBySite, pages, winners, pageViews, aiCountries };
 }
 let ga = null;
 if (config.ga?.sites?.length) {

@@ -254,10 +254,6 @@ function renderStatic() {
     $('sites-table-note').textContent = '* נמדד רק בחלק מימי התקופה (למשל בתקופת התקלה).';
   }
 
-  const winners = GA_WINNERS.filter((r) => (site === 'en') === r[0].includes('באנגלית'));
-  const maxW = d3.max(winners, (r) => r[2]) || 1;
-  fillTable('winners-table', winners, [{ cls: 'txt', f: (r) => r[0] }, { cls: 'num', f: (r) => fmt(r[1]) }, { cls: 'num bar', w: (r) => (r[2] / maxW * 100).toFixed(1) + '%', f: (r) => fmt(r[2]) }]);
-
   const top = topFor(site);
   const maxQ = d3.max(top.queries, (r) => r[1]) || 1;
   fillTable('gsc-queries', top.queries, [
@@ -276,13 +272,16 @@ function renderStatic() {
 }
 const monthsIn = (id) => { const p = period(id), out = []; if (!p) return out; for (let d = toDate(p.start.slice(0, 7) + '-01'); iso(d) <= p.end; d.setUTCMonth(d.getUTCMonth() + 1)) out.push(iso(d).slice(0, 7)); return out; };
 // period chosen on the Analytics tabs: quarters and months that have data for that tab and the chosen site
+// the winners pages, live from the daily refresh: rows [year, sessions, users]; null when there is no data or it was not measured
+const LW = (D.ga && D.ga.winners) || null;
+const winnersOf = (s, id) => (!LW || unmeasured(s, id) ? null : (LW[s] || {})[id] || null);
 const buildGaQ = () => {
   const withPages = M.periods.filter((p) => M.pages[site] && (M.pages[site][p.id] || []).length).map((p) => p.id);
   return {
     sites: M.periods.filter((p) => has(site, p.id)).map((p) => p.id),
     ai: M.periods.filter((p) => aiOf(p.id)).map((p) => p.id),
     pages: withPages.length ? withPages : [DEFAULT_Q],
-    winners: ['Q3 2026'],
+    winners: LW ? (((l) => (l.length ? l : [DEFAULT_Q]))(M.periods.filter((p) => winnersOf(site, p.id)).map((p) => p.id))) : ['Q3 2026'],
     lookup: M.live ? M.periods.map((p) => p.id) : null,
   };
 };
@@ -357,6 +356,22 @@ function renderAi() {
   ], (r) => r.total ? 'total' : '');
   const pl = pq ? qShort(pq) : 'קודם';
   setHead('ai-table', ['ערוץ', 'סשנים ' + qShort(q), 'משתמשים ' + qShort(q), 'סשנים ' + pl, 'משתמשים ' + pl, 'שינוי בממוצע יומי'], (i) => i === 1 || i === 2);
+}
+function renderWinners() {
+  const q = pick('winners'), pq = prevOf(q), name = (y) => 'דף זוכים ' + y + (site === 'en' ? ' באנגלית' : '');
+  const cur = LW ? winnersOf(site, q) : GA_WINNERS.filter((r) => (site === 'en') === r[0].includes('באנגלית')).map((r) => [+r[0].match(/\d{4}/)[0], r[1], r[2]]);
+  const old = LW && pq && period(q).end < M.end ? winnersOf(site, pq) : null, rows = cur || [], max = d3.max(rows, (r) => r[2]) || 1;
+  $('winners-q-label').textContent = 'Google Analytics · ' + SITE_NAME[site] + ' · ' + (LW ? qLabel(q) + coverNote(site, q) : '1.7–29.8.2026');
+  $('winners-empty').hidden = !!rows.length;
+  $('winners-empty').textContent = 'אין נתונים לדפי הזוכים ב' + qLabel(q) + '. בחרו תקופה אחרת.';
+  $('winners-table').closest('.card').hidden = !rows.length;
+  const was = (r) => (old.find((o) => o[0] === r[0]) || [0, 0, 0]);
+  fillTable('winners-table', rows, [
+    { cls: 'txt', f: (r) => name(r[0]) }, { cls: 'num', f: (r) => fmt(r[1]) },
+    { cls: 'num bar', w: (r) => (r[2] / max * 100).toFixed(1) + '%', f: (r) => fmt(r[2]) },
+    ...(old ? [{ cls: 'num', f: (r) => fmt(was(r)[1]) }, { cls: 'num', f: (r) => fmt(was(r)[2]) }] : []),
+  ]);
+  setHead('winners-table', ['דף', 'סשנים', 'משתמשים', ...(old ? ['סשנים ' + qShort(pq), 'משתמשים ' + qShort(pq)] : [])], () => false);
 }
 function renderPages() {
   const q = pick('pages');
@@ -645,7 +660,7 @@ function setRange(s, e) {
 function setQuarter(q) {
   gaQ = q;
   try { localStorage.setItem('iia-q', q); } catch (err) {}
-  renderSites(); renderAi(); renderPages(); renderLookup();
+  renderSites(); renderAi(); renderPages(); renderWinners(); renderLookup();
   if (tab === 'sites') drawHeUsers();
   updatePeriodUi();
 }
@@ -737,7 +752,7 @@ function setSite(s) {
   try { localStorage.setItem('iia-site', s); } catch (err) {}
   document.querySelectorAll('.site-switch button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.site === site)));
   GA_Q = buildGaQ();
-  renderStatic(); renderSites(); renderAi(); renderPages(); renderPeriod(); renderLookup(); updatePeriodUi();
+  renderStatic(); renderSites(); renderAi(); renderPages(); renderWinners(); renderPeriod(); renderLookup(); updatePeriodUi();
   if (tab === 'sites') drawHeUsers();
 }
 document.querySelectorAll('.site-switch button').forEach((b) => {
@@ -770,7 +785,7 @@ try { const q = localStorage.getItem('iia-q'); if (period(q)) gaQ = q; } catch (
 renderStatic();
 renderSites();
 renderAi();
-renderPages();
+renderPages(); renderWinners();
 renderPeriod();
 let startTab = location.hash.slice(1);
 if (!TABS.includes(startTab)) { try { startTab = localStorage.getItem('iia-tab'); } catch (err) { startTab = null; } }
@@ -780,7 +795,7 @@ new ResizeObserver(() => { const w = document.body.clientWidth; if (w !== rw) { 
 
 // ---------- AI data agent ----------
 const chat = $('chat'), log = $('chat-log'), input = $('chat-input'), sendBtn = $('chat-send'), askBtn = $('ask-btn');
-const SUGGEST = ['מה המגמה בקליקים מגוגל בחצי השנה האחרונה?', 'איזה כלי AI הביא הכי הרבה תנועה ואיך הוא השתנה?', 'השווה את ספטמבר לאוגוסט 2026 בחיפוש בגוגל', 'תן לי 3 תובנות עיקריות מהרבעון לדיווח להנהלה', 'איך התפקד דף הבית באתר האנגלית ברבעון האחרון?'];
+const SUGGEST = ['מה המגמה בקליקים מגוגל בחצי השנה האחרונה?', 'איזה כלי AI הביא הכי הרבה תנועה ואיך הוא השתנה?', ...((ms) => (ms.length < 2 ? [] : ['השווה את ' + qLabel(ms[0]) + ' ל' + qLabel(ms[1]) + ' בחיפוש בגוגל']))(M.periods.filter((p) => /^\d{4}-\d{2}$/.test(p.id) && lenOf(p.id) >= 28 && addDays(p.end, 1).endsWith('-01') && p.end <= DATA_END).map((p) => p.id)), 'תן לי 3 תובנות עיקריות מהרבעון לדיווח להנהלה', 'איך התפקד דף הבית באתר האנגלית ברבעון האחרון?'];
 const turns = [];
 let sample = null, toolsOk = false, ctl = null, busy = false, viaProxy = false;
 // Outside claude.ai the chat goes through a small Cloudflare Worker (worker/chat-proxy.js) that holds the API key.
@@ -842,7 +857,8 @@ function context() {
     'Google Analytics לפי אתר ותקופה (s=סשנים, u=משתמשים, d=זמן שהייה ממוצע לסשן בשניות, days=ימים עם נתונים): ' + JSON.stringify(Object.values(M.sites).map((s) => ({ site: s.name, stats: s.stats }))),
     'Google Analytics, כניסות מכלי AI לפי אתר (he / en) ותקופה (s=סשנים, u=משתמשים, channels=לפי כלי). תקופה שלא נמדדה מסומנת "לא נמדד": ' + JSON.stringify(Object.fromEntries(Object.entries(M.aiBySite).map(([k, v]) => [k, Object.fromEntries(M.periods.filter((p) => v[p.id] || unmeasured(k, p.id)).map((p) => [p.id, unmeasured(k, p.id) ? NOT_MEASURED : v[p.id]]))]))),
     'Google Analytics, דפים נצפים לפי תקופה [דף, צפיות, משתמשים]: עברית ' + JSON.stringify(Object.fromEntries(QS.map((q) => [q, (M.pages.he || {})[q] || []]))) + '; אנגלית ' + JSON.stringify(Object.fromEntries(QS.map((q) => [q, (M.pages.en || {})[q] || []]))),
-    'Google Analytics, דפי זוכים 1.7–29.8.2026 [דף, סשנים, משתמשים]: ' + JSON.stringify(GA_WINNERS),
+    LW ? 'Google Analytics, דפי זוכים (/invested-companies-<שנה>) לפי אתר ותקופה [שנת זכייה, סשנים, משתמשים]: ' + JSON.stringify(Object.fromEntries(['he', 'en'].map((k) => [k, Object.fromEntries(M.periods.filter((p) => winnersOf(k, p.id)).map((p) => [p.id, winnersOf(k, p.id)]))])))
+      : 'Google Analytics, דפי זוכים 1.7–29.8.2026 [דף, סשנים, משתמשים]: ' + JSON.stringify(GA_WINNERS),
   ].join('\n\n');
 }
 const dateArg = (v, name) => { const s = String(v || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new Error(name + ' must be YYYY-MM-DD'); return s; };
@@ -910,9 +926,19 @@ const TOOLS = [
 function renderAnswer(box, text) {
   box.replaceChildren();
   const inline = (parent, s) => s.split('**').forEach((part, i) => { if (part) parent.append(i % 2 ? el('b', '', part) : document.createTextNode(part)); });
-  let ul = null;
+  let ul = null, tbl = null;
   for (const raw of text.split('\n')) {
     const line = raw.trimEnd();
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      ul = null;
+      const cells = line.trim().slice(1, -1).split('|').map((x) => x.trim());
+      if (cells.every((x) => /^:?-+:?$/.test(x))) continue;
+      const first = !tbl;
+      if (first) { const wrap = el('div', 'scroll'); tbl = el('table'); wrap.append(tbl); box.append(wrap); }
+      const tr = el('tr'); for (const x of cells) { const cell = el(first ? 'th' : 'td'); inline(cell, x); tr.append(cell); }
+      tbl.append(tr); continue;
+    }
+    if (line.trim()) tbl = null;
     if (!line.trim()) { ul = null; continue; }
     const li = line.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)$/);
     if (li) { if (!ul) { ul = el('ul'); box.append(ul); } const item = el('li'); inline(item, li[1]); ul.append(item); continue; }
