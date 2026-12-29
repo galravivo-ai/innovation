@@ -15,6 +15,7 @@
     ],
     "aiSite": "he",
     "aiSourcePattern": ".*(chatgpt|openai|gemini|bard|perplexity|claude|anthropic|copilot|deepseek|grok|meta\\.ai|mistral).*",
-    "topPages": { "he": "pageTitle", "en": "pagePath" }
+    "topPages": { "he": "pageTitle", "en": "pagePath" },
+    "winnersPattern": "^/(en/)?invested-companies-20(2[5-9]|[3-9][0-9])/?$"
   }
 }
